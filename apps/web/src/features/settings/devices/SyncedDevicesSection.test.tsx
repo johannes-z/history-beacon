@@ -94,7 +94,7 @@ describe("SyncedDevicesSection", () => {
         "Linked to Work laptop",
       ],
       ["iPad", "Chrome3 open tabs", "Dec 7, 2026 09:30 AM", "Hidden"],
-      ["HOME PC", "Chrome3 open tabs", "Dec 7, 2026 09:30 AM", "Same name as Home PC: tabs hidden"],
+      ["HOME PC", "Chrome3 open tabs", "Dec 7, 2026 09:30 AM", "Named like Home PC: tabs hidden"],
     ]);
   });
 

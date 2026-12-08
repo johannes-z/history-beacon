@@ -98,6 +98,14 @@ export const useSettingsStyles = makeStyles({
   blockTitle: { flex: "1 1 0", minWidth: 0, display: "grid" },
   blockIcon: { color: tokens.colorNeutralForeground2, flexShrink: 0 },
   blockBody: { padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalS}`, minWidth: 0 },
+  // Fluent's Badge is one 20px line; a long status in a narrow column wraps inside it instead of overflowing.
+  wrappingBadge: {
+    height: "auto",
+    minHeight: "20px",
+    paddingBlock: tokens.spacingVerticalXXS,
+    borderRadius: tokens.borderRadiusMedium,
+    textAlign: "start",
+  },
   // Many figures don't fit a table row in a settings card; labelled figures wrap to the width instead.
   fields: {
     display: "grid",

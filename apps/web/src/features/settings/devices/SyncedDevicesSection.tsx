@@ -118,26 +118,26 @@ function SyncedStatus(props: {
   return (
     <span className={styles.badges}>
       {props.linked ? (
-        <Badge appearance="filled" color="informative">
+        <Badge className={styles.wrappingBadge} appearance="filled" color="informative">
           {t("synced.status.linked", { device: props.linked.name })}
         </Badge>
       ) : props.sameName ? (
-        <Badge appearance="filled" color="informative">
+        <Badge className={styles.wrappingBadge} appearance="filled" color="informative">
           {t("synced.status.sameName", { device: props.sameName.name })}
         </Badge>
       ) : props.suggested ? (
-        <Badge appearance="tint" color="warning">
+        <Badge className={styles.wrappingBadge} appearance="tint" color="warning">
           {t("synced.status.suggested", { device: props.suggested.name })}
         </Badge>
       ) : (
         !props.hidden && (
-          <Badge appearance="tint" color="brand">
+          <Badge className={styles.wrappingBadge} appearance="tint" color="brand">
             {t("synced.status.shown")}
           </Badge>
         )
       )}
       {props.hidden && (
-        <Badge appearance="filled" color="informative">
+        <Badge className={styles.wrappingBadge} appearance="filled" color="informative">
           {t("synced.hidden")}
         </Badge>
       )}

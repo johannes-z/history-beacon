@@ -393,6 +393,13 @@ describe("synced devices", () => {
       ["DESKTOP-1", tracked],
     ]);
 
+    // A qualifier after a space still names the same computer; another word doesn't.
+    await s.send("PUT", `/api/v1/devices/${tracked}`, { name: "DESKTOP-1 (Brave)" });
+    expect(await panelNames()).toEqual(["Pixel 9"]);
+    await s.send("PUT", `/api/v1/devices/${tracked}`, { name: "DESKTOP-10" });
+    expect(await panelNames()).toEqual(["Pixel 9", "DESKTOP-1"]);
+    await s.send("PUT", `/api/v1/devices/${tracked}`, { name: "desktop-1" });
+
     // A name override on the synced device sets the two apart again.
     const desktop = (await devices(s)).syncedDevices.find((d) => d.syncName === "DESKTOP-1")?.id;
     await s.send("PUT", `/api/v1/synced-devices/${desktop}`, { displayName: "Old desktop" });

@@ -33,7 +33,7 @@ file and serves a web app to search, browse and analyse it across all your brows
   of activity, and browsing sessions.
 - **Open tabs**: the tabs open on every device, phones included via Chrome Sync, on their own page
   or beside the history list. A computer that runs the extension isn't listed a second time through
-  Chrome Sync when both carry the same name.
+  Chrome Sync when it's named like its sync name (e.g. "LAPTOP" or "LAPTOP (Brave)" for "laptop").
 - **Several browsers and devices**: join each browser with a sync code; browsers on one computer
   are grouped as one device. Phones and other devices synced to the browser account are reported
   too (stored once, however many browsers report them), and their open tabs are shown.

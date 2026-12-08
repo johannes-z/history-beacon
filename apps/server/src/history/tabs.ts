@@ -3,10 +3,13 @@ import type { OpenTabs } from "@hb/shared/visits";
 
 const DEFAULT_SYNC_INTERVAL_MS = 60_000;
 
-/** A tracked device named like synced device `sd` is the same computer, already reporting its tabs live. */
+const SYNCED_NAME = "coalesce(sd.display_name, sd.sync_name)";
+
+/** A tracked device named like synced device `sd` ("PC", or "PC (Brave)" for sync name "pc") is that computer, already reporting its tabs live. */
 export const SAME_NAME_TRACKED_DEVICE = `SELECT d.id FROM devices d
   WHERE d.user_id = sd.user_id AND d.kind = 'tracked'
-    AND d.name = coalesce(sd.display_name, sd.sync_name) COLLATE NOCASE`;
+    AND (lower(d.name) = lower(${SYNCED_NAME})
+      OR lower(substr(d.name, 1, length(${SYNCED_NAME}) + 1)) = lower(${SYNCED_NAME}) || ' ')`;
 
 type TabRow = {
   visitId: number;
