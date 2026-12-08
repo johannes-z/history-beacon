@@ -150,8 +150,11 @@ test("connected pages render flawlessly at every width", async () => {
 
   const connected = (p: Page) => p.getByText("Connected", { exact: true }).first().waitFor();
   const connectedDe = (p: Page) => p.getByText("Verbunden", { exact: true }).first().waitFor();
-  const history = (p: Page) =>
-    p.getByRole("region", { name: "Today" }).getByRole("link", { name: LONG_TITLE }).waitFor();
+  const history = async (p: Page) => {
+    const today = p.getByRole("region", { name: "Today" });
+    await today.getByRole("button", { name: /^Show the \d+ pages from example\.test$/ }).click();
+    await today.getByRole("link", { name: LONG_TITLE }).waitFor();
+  };
   const chooseDevice = async (p: Page) => {
     await p.getByRole("button", { name: "Connect again" }).click();
     await p.getByLabel("Sync code").fill(code);
@@ -184,6 +187,14 @@ test("connected pages render flawlessly at every width", async () => {
         act: async (p) => {
           await p.getByRole("searchbox").fill("zzzz-nothing");
           await p.getByText("Nothing found.").waitFor();
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      await capture("history.html", `${w.name}/history-other-devices`, w.viewport, history, {
+        act: async (p) => {
+          await p.getByRole("tab", { name: "Tabs from other devices" }).click();
+          await p.getByText(/^No tabs from other devices\./).waitFor();
         },
       }),
     ).toEqual([]);

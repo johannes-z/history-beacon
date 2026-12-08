@@ -3,6 +3,7 @@ import { setSyncCode, showSyncCode } from "../auth/syncCode.ts";
 import type { AppContext } from "../context.ts";
 import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
+import { publishChanges } from "../live/publish.ts";
 import {
   createDevice,
   deviceOwnedBy,
@@ -127,11 +128,23 @@ export function deviceRoutes(ctx: AppContext) {
       "/devices/:id",
       ({ session, params, requireFreshLogin, status }) => {
         if (!requireFreshLogin()) return status(403, { code: "fresh_login_required" });
-        const r = ctx.db
-          .query("DELETE FROM devices WHERE id = ? AND user_id = ?")
-          .run(params.id, session.userId);
-        if (!r.changes) return status(404, { code: "not_found" });
+        const { deleted, removed } = ctx.db.transaction(() => {
+          // The device's visits go with it (ON DELETE CASCADE), so their ids are read first.
+          const ids = ctx.db
+            .query<{ id: number }, [number, number]>(
+              `SELECT v.id FROM visits v JOIN browser_profiles bp ON bp.id = v.profile_id
+               WHERE bp.device_id = ? AND v.user_id = ?`,
+            )
+            .all(params.id, session.userId)
+            .map((v) => v.id);
+          const r = ctx.db
+            .query("DELETE FROM devices WHERE id = ? AND user_id = ?")
+            .run(params.id, session.userId);
+          return { deleted: r.changes > 0, removed: ids };
+        })();
+        if (!deleted) return status(404, { code: "not_found" });
         pruneOrphans(ctx.db);
+        publishChanges(ctx, session.userId, { kinds: ["visits", "activity", "devices"], removed });
         return { ok: true };
       },
       { params: Id },

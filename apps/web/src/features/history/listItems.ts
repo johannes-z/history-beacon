@@ -1,4 +1,5 @@
 import { isoDay, type Formatter } from "@hb/shared/format";
+import { hostRuns } from "@hb/shared/hosts";
 import type { Translate } from "@hb/shared/i18n";
 import type { historyMessages } from "./messages.ts";
 import type { Group, Visit } from "./queries.ts";
@@ -31,13 +32,7 @@ function sectionOf(visit: Visit, group: Exclude<Group, "none">, format: Formatte
 
 /** Groups consecutive visits to the same host (paths ignored); a visit without a same-host neighbour stays on its own. */
 export function groupByHost(visits: readonly Visit[]): HostRun[] {
-  const runs: Visit[][] = [];
-  for (const visit of visits) {
-    const last = runs.at(-1);
-    if (last?.[0]?.host === visit.host) last.push(visit);
-    else runs.push([visit]);
-  }
-  return runs.map(([first, ...rest]): HostRun => {
+  return hostRuns(visits).map(([first, ...rest]): HostRun => {
     if (!first) throw new Error("empty host run");
     if (rest.length === 0) return { kind: "visit", visit: first };
     // The first visit's id keeps the key stable while later pages extend the group.

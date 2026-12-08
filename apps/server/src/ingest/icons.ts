@@ -32,7 +32,7 @@ export function missingIcons(db: Database, p: IngestPrincipal, after: string, li
   };
 }
 
-/** Stores icons only for hosts the user visited that still have none; excluded hosts get none. */
+/** Stores icons only for hosts the user visited that still have none; excluded hosts get none. Returns the hosts' ids. */
 export function storeHostIcons(db: Database, p: IngestPrincipal, upload: HostIconsUpload) {
   const exclusions = exclusionsOf(db, p);
   const insert = db.query<{ host_id: number }, [number, string, string]>(
@@ -43,12 +43,13 @@ export function storeHostIcons(db: Database, p: IngestPrincipal, upload: HostIco
      ON CONFLICT DO NOTHING
      RETURNING host_id`,
   );
-  let stored = 0;
+  const stored: number[] = [];
   db.transaction(() => {
     for (const icon of upload.icons) {
       const host = icon.host.toLowerCase();
       if (exclusions.some((rule) => matchesExclusion(rule, host, `https://${host}/`))) continue;
-      if (insert.get(p.userId, host, icon.favIconUrl)) stored++;
+      const row = insert.get(p.userId, host, icon.favIconUrl);
+      if (row) stored.push(row.host_id);
     }
   })();
   return stored;

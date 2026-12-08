@@ -26,7 +26,7 @@ import {
 } from "../devices/repo.ts";
 import { ingestGuard, ingestLimiter, joinLimiter } from "../http.ts";
 import { deviceLiveRoutes } from "../live/device.ts";
-import type { LiveHub } from "../live/hub.ts";
+import { publishChanges } from "../live/publish.ts";
 import { getPreferences } from "../users.ts";
 import { ingestEvents } from "./events.ts";
 import { missingIcons, storeHostIcons } from "./icons.ts";
@@ -76,7 +76,7 @@ function ingestConfig(ctx: AppContext, p: IngestPrincipal) {
   return { rules, display, publicUrl: ctx.config.publicUrl.origin };
 }
 
-export function ingestRoutes(ctx: AppContext, live: LiveHub) {
+export function ingestRoutes(ctx: AppContext) {
   const joinLimit = joinLimiter(ctx);
   const limiter = ingestLimiter(ctx);
 
@@ -158,13 +158,13 @@ export function ingestRoutes(ctx: AppContext, live: LiveHub) {
           if (result === "installation_taken") return status(409, { code: result });
           if (result === "unknown_device") return status(404, { code: result });
           ctx.log.info("extension joined", { profileId: result.profileId });
-          live.notify(userId, ["devices"]);
+          publishChanges(ctx, userId, { kinds: ["devices"] });
           return { apiKey: result.apiKey };
         },
         { body: JoinRequest },
       )
       // Authenticates in its first message (browsers can't set WebSocket headers), so it sits before the guard.
-      .use(deviceLiveRoutes(ctx, live, limiter))
+      .use(deviceLiveRoutes(ctx, limiter))
       .use(ingestGuard(ctx, limiter))
       .get("/hello", ({ principal }) => hello(ctx, principal))
       .put(
@@ -176,7 +176,7 @@ export function ingestRoutes(ctx: AppContext, live: LiveHub) {
             if (err instanceof NameClashError) return status(409, { code: "name_taken" });
             throw err;
           }
-          live.notify(principal.userId, ["devices"]);
+          publishChanges(ctx, principal.userId, { kinds: ["devices"] });
           return hello(ctx, principal);
         },
         { body: ProfileReport },
@@ -196,7 +196,7 @@ export function ingestRoutes(ctx: AppContext, live: LiveHub) {
         ({ principal, body, headers, status }) => {
           if (Number(headers["content-length"] ?? 0) > MAX_BATCH_BYTES)
             return status(413, { code: "too_large" });
-          const outcome = ingestEvents(ctx, live, principal, body);
+          const outcome = ingestEvents(ctx, principal, body);
           if (!outcome.ok) return status(409, { code: outcome.code });
           return { results: outcome.results, serverTime: outcome.serverTime };
         },
@@ -254,7 +254,7 @@ export function ingestRoutes(ctx: AppContext, live: LiveHub) {
               updated++;
             }
           })();
-          if (updated > 0) live.notify(principal.userId, ["tabs", "devices"]);
+          if (updated > 0) publishChanges(ctx, principal.userId, { kinds: ["tabs", "devices"] });
           return { updated };
         },
         { body: SyncedTabsSnapshot },
@@ -273,9 +273,10 @@ export function ingestRoutes(ctx: AppContext, live: LiveHub) {
       .put(
         "/icons",
         ({ principal, body }) => {
-          const stored = storeHostIcons(ctx.db, principal, body);
-          if (stored > 0) live.notify(principal.userId, ["visits", "tabs"]);
-          return { stored };
+          const iconHosts = storeHostIcons(ctx.db, principal, body);
+          if (iconHosts.length > 0)
+            publishChanges(ctx, principal.userId, { kinds: ["visits", "tabs"], iconHosts });
+          return { stored: iconHosts.length };
         },
         { body: HostIconsUpload },
       )

@@ -203,11 +203,15 @@ test("the history page lists, filters and removes the browser's own history", as
     page.getByRole("link", { name: "Open History Beacon" }).getAttribute("href"),
   ).resolves.toBe(`${ORIGIN}/history`);
   const today = page.getByRole("region", { name: "Today" });
+  // Consecutive pages of example.test form one collapsed host group.
+  await today.getByRole("button", { name: /^Show the \d+ pages from example\.test$/ }).click();
   await today.getByRole("link", { name: "Page /one" }).waitFor();
   await today.getByRole("link", { name: "Page /two" }).waitFor();
 
-  await page.getByRole("searchbox").fill("two");
+  // Inside a word: Chrome's own search matches word prefixes only and would find nothing.
+  await page.getByRole("searchbox").fill("wo");
   await page.getByRole("link", { name: "Page /one" }).waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "Page /two" }).waitFor();
 
   await page.getByRole("button", { name: "Remove Page /two from the browser history" }).click();
   await page.getByText("Nothing found.").waitFor();
@@ -216,6 +220,10 @@ test("the history page lists, filters and removes the browser's own history", as
     `${SITE}/two`,
   );
   expect(left).toEqual([]);
+
+  // The test browser has no synced devices.
+  await page.getByRole("tab", { name: "Tabs from other devices" }).click();
+  await page.getByText(/^No tabs from other devices\./).waitFor();
 });
 
 test("hosts without an icon on the server get the one the browser has cached", async () => {

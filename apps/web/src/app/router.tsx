@@ -30,7 +30,7 @@ import { SettingsPage, settingsSearch } from "../features/settings/SettingsPage.
 import { TimelinePage, timelineSearch } from "../features/timeline/TimelinePage.tsx";
 import { ApiError, loginUrl } from "./api.ts";
 import { DisplayProvider, useDisplay, useT } from "./display.tsx";
-import { LiveUpdates } from "./live.ts";
+import { LiveProvider } from "./live/LiveProvider.tsx";
 import { shellMessages } from "./messages.ts";
 import { GlobalSearch, searchValidator } from "./search.ts";
 import { useMe, usePreferences } from "./session.ts";
@@ -104,10 +104,11 @@ function Authenticated() {
   return (
     <DisplayProvider prefs={prefs.data}>
       <Themed>
-        <LiveUpdates />
-        <AppShell>
-          <Outlet />
-        </AppShell>
+        <LiveProvider>
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        </LiveProvider>
       </Themed>
     </DisplayProvider>
   );

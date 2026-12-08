@@ -11,7 +11,6 @@ import { SearchSyntaxError } from "./history/filters.ts";
 import { historyRoutes } from "./history/routes.ts";
 import { sessionGuard } from "./http.ts";
 import { ingestRoutes } from "./ingest/routes.ts";
-import { createLiveHub } from "./live/hub.ts";
 import { webLiveRoutes } from "./live/web.ts";
 import { settingsRoutes } from "./settings/routes.ts";
 import { statsRoutes } from "./stats/routes.ts";
@@ -29,7 +28,6 @@ const SECURITY_HEADERS = {
 } as const;
 
 export function createApp(ctx: AppContext, oidc: Oidc | null) {
-  const live = createLiveHub(ctx.now);
   // Bun's native router hands over params with locked properties; Elysia 1.4's schema defaults then throw on every `:id` route.
   return new Elysia({
     systemRouter: false,
@@ -66,8 +64,8 @@ export function createApp(ctx: AppContext, oidc: Oidc | null) {
     )
     .group("/api/v1", (api) =>
       api
-        .use(ingestRoutes(ctx, live))
-        .use(webLiveRoutes(ctx, live))
+        .use(ingestRoutes(ctx))
+        .use(webLiveRoutes(ctx))
         .use(authRoutes(ctx, oidc))
         .use(historyRoutes(ctx))
         .use(statsRoutes(ctx))

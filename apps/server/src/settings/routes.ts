@@ -4,6 +4,7 @@ import { ExclusionRule, QueryParamRule, sanitizeUrl, type PrivacyRules } from "@
 import type { AppContext } from "../context.ts";
 import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
+import { publishChanges } from "../live/publish.ts";
 import { getPreferences } from "../users.ts";
 import { recategorize } from "./categories.ts";
 
@@ -27,8 +28,13 @@ function privacyRules(ctx: AppContext, userId: number): PrivacyRules {
   };
 }
 
-/** Visits matched by an exclusion rule, for "delete existing matching history". */
-function deleteMatching(ctx: AppContext, userId: number, rule: ExclusionRule, now: number): number {
+/** Deletes visits matched by an exclusion rule, for "delete existing matching history"; returns their ids. */
+function deleteMatching(
+  ctx: AppContext,
+  userId: number,
+  rule: ExclusionRule,
+  now: number,
+): number[] {
   const value = rule.value.trim().toLowerCase();
   const like = (s: string) => s.replace(/[\\%_]/g, "\\$&");
   const where =
@@ -51,10 +57,11 @@ function deleteMatching(ctx: AppContext, userId: number, rule: ExclusionRule, no
       )
       .run(now, userId, ...where.params);
     return ctx.db
-      .query(
-        `DELETE FROM visits WHERE id IN (SELECT v.id FROM visits v WHERE v.user_id = ? AND ${where.sql})`,
+      .query<{ id: number }, (string | number)[]>(
+        `DELETE FROM visits WHERE id IN (SELECT v.id FROM visits v WHERE v.user_id = ? AND ${where.sql}) RETURNING id`,
       )
-      .run(userId, ...where.params).changes;
+      .all(userId, ...where.params)
+      .map((r) => r.id);
   })();
 }
 
@@ -103,9 +110,12 @@ export function settingsRoutes(ctx: AppContext) {
             "INSERT OR IGNORE INTO exclusion_rules (user_id, profile_id, kind, value, created_at) VALUES (?, ?, ?, ?, ?)",
           )
           .run(session.userId, body.profileId ?? null, body.kind, body.value.trim(), now);
-        const deleted = body.deleteExisting ? deleteMatching(ctx, session.userId, body, now) : 0;
-        if (deleted) pruneOrphans(ctx.db);
-        return { created: r.changes > 0, deleted };
+        const removed = body.deleteExisting ? deleteMatching(ctx, session.userId, body, now) : [];
+        if (removed.length) {
+          pruneOrphans(ctx.db);
+          publishChanges(ctx, session.userId, { kinds: ["visits"], removed });
+        }
+        return { created: r.changes > 0, deleted: removed.length };
       },
       {
         body: t.Composite([

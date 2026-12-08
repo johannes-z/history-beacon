@@ -1,17 +1,17 @@
-import { LIVE_CLOSE, type LiveKind, type WebServerMessage } from "@hb/shared/live";
+import { LIVE_CLOSE, type WebServerMessage, type WebWatch } from "@hb/shared/live";
 
 const SWEEP_MS = 30_000;
 
 type LiveConnection = {
   userId: number;
-  /** Web sessions receive change notifications; device sockets are only swept. */
-  listens: boolean;
+  /** What a web session shows; device sockets have none and are only swept. */
+  watch: (() => WebWatch) | null;
   isValid(now: number): boolean;
   send(data: string): void;
   close(code: number, reason: string): void;
 };
 
-/** Tracks open sockets: pushes "data changed" to the owning user's web sessions and closes revoked ones. */
+/** Tracks open sockets: pushes changes to the owning user's web sessions and closes revoked ones. */
 export function createLiveHub(now: () => number) {
   const connections = new Set<LiveConnection>();
   let sweeper: ReturnType<typeof setInterval> | null = null;
@@ -43,15 +43,12 @@ export function createLiveHub(now: () => number) {
         if (connections.size === 0) stopSweeper();
       };
     },
-    notify(userId: number, kinds: Iterable<LiveKind>) {
-      const unique = [...new Set(kinds)];
-      if (unique.length === 0) return;
-      const message: WebServerMessage = { type: "changed", kinds: unique };
-      const data = JSON.stringify(message);
+    /** Sends each of the user's web sessions the messages built for what it watches. */
+    publish(userId: number, messagesFor: (watch: WebWatch) => WebServerMessage[]) {
       const at = now();
       for (const c of connections) {
-        if (c.userId !== userId || !c.listens) continue;
-        if (!closeIfInvalid(c, at)) c.send(data);
+        if (c.userId !== userId || !c.watch || closeIfInvalid(c, at)) continue;
+        for (const message of messagesFor(c.watch())) c.send(JSON.stringify(message));
       }
     },
     sweep,

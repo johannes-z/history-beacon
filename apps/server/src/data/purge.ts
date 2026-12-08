@@ -3,44 +3,46 @@ import type { Database } from "bun:sqlite";
 /** Rows per transaction: a large purge must not hold the write lock for long. */
 export const PURGE_BATCH = 1000;
 
-/** Deletes a user's visits in a time range (optionally of one domain) and blocks their re-delivery. */
+/** Deletes a user's visits in a time range (optionally of one domain) and blocks their re-delivery; returns the deleted ids. */
 export function purge(
   db: Database,
   userId: number,
   p: { from: number; to: number; domain: string | null },
   now: number,
-): number {
+): number[] {
   const domainId = p.domain
     ? (db
         .query<{ id: number }, [string]>("SELECT id FROM domains WHERE name = ?")
         .get(p.domain.toLowerCase())?.id ?? null)
     : null;
-  if (p.domain && domainId === null) return 0;
+  if (p.domain && domainId === null) return [];
   // Recorded before the first batch, so ingest drops events of the range while later batches run.
   db.query(
     "INSERT INTO purges (user_id, from_at, to_at, domain_id, deleted_at) VALUES (?, ?, ?, ?, ?)",
   ).run(userId, p.from, p.to, domainId, now);
   const deleteVisits = db.query<
-    { profileId: number; clientId: string },
+    { id: number; profileId: number; clientId: string },
     [number, number, number, number | null, number]
   >(
     `DELETE FROM visits WHERE id IN (
        SELECT v.id FROM visits v WHERE v.user_id = ?1 AND v.started_at BETWEEN ?2 AND ?3
          AND (?4 IS NULL OR v.host_id IN (SELECT id FROM hosts WHERE domain_id = ?4))
        LIMIT ?5)
-     RETURNING profile_id AS profileId, client_id AS clientId`,
+     RETURNING id, profile_id AS profileId, client_id AS clientId`,
   );
   const tombstone = db.query(
     "INSERT OR IGNORE INTO tombstones (profile_id, client_id, deleted_at) VALUES (?, ?, ?)",
   );
-  let deleted = 0;
+  const deleted: number[] = [];
   for (;;) {
     const n = db.transaction(() => {
       const rows = deleteVisits.all(userId, p.from, p.to, domainId, PURGE_BATCH);
-      for (const r of rows) tombstone.run(r.profileId, r.clientId, now);
+      for (const r of rows) {
+        tombstone.run(r.profileId, r.clientId, now);
+        deleted.push(r.id);
+      }
       return rows.length;
     })();
-    deleted += n;
     if (n < PURGE_BATCH) break;
   }
   if (domainId === null) {

@@ -87,6 +87,15 @@ describe("search grammar", () => {
     expect(await titles(s, "wikipedia")).toEqual(["Wiki mobile"]);
   });
 
+  test("bare terms match inside words, so a shorter term finds at least as much", async () => {
+    const { s } = await seeded();
+    const github = sorted(["GitHub Actions documentation", "Fix TypeScript build"]);
+    expect(sorted(await titles(s, "github"))).toEqual(github);
+    expect(sorted(await titles(s, "git"))).toEqual(github);
+    expect(sorted(await titles(s, "itHu"))).toEqual(github);
+    expect(sorted(await titles(s, "hu"))).toEqual(github);
+  });
+
   test("domain:, its alias site:, host:, title: and url:", async () => {
     const { s } = await seeded();
     const github = ["GitHub Actions documentation", "Fix TypeScript build"];

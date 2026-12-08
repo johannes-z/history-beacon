@@ -31,6 +31,7 @@ export function visit(patch: Partial<Visit> = {}): Visit {
     endReason: "navigated",
     faviconUrl: null,
     groupKey: null,
+    order: [patch.startedAt ?? T0, patch.id ?? 1],
     ...patch,
   };
 }

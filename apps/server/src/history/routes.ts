@@ -1,13 +1,15 @@
 import { Elysia, t } from "elysia";
+import { DIRS, GROUPS, SORTS } from "@hb/shared/visits";
 import type { AppContext } from "../context.ts";
 import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
-import { visitWhere, type SqlParam } from "./filters.ts";
+import { publishChanges } from "../live/publish.ts";
+import { filterOf, visitWhere, type SqlParam } from "./filters.ts";
 import {
-  decodeCursor,
   deleteVisits,
   listVisits,
   toVisitRow,
+  visitDetail,
   VISIT_COLUMNS,
   VISIT_JOINS,
 } from "./query.ts";
@@ -19,25 +21,6 @@ export const FilterQuery = {
   to: t.Optional(t.Numeric()),
   tz: t.Optional(t.String({ maxLength: 64 })),
 };
-
-function validTimeZone(tz: string | undefined): string {
-  if (!tz) return "UTC";
-  // Throws RangeError for unknown zones; mapped to 400 by the error handler.
-  return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone;
-}
-
-export function filterOf(
-  userId: number,
-  q: { q?: string; from?: number; to?: number; tz?: string },
-) {
-  return {
-    userId,
-    q: q.q ?? "",
-    from: q.from ?? null,
-    to: q.to ?? null,
-    timeZone: validTimeZone(q.tz),
-  };
-}
 
 const csvCell = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v);
@@ -75,21 +58,15 @@ export function historyRoutes(ctx: AppContext) {
           dir: query.dir ?? "desc",
           group: query.group ?? "none",
           limit: query.limit ?? 100,
-          cursor: decodeCursor(query.cursor),
+          cursor: query.cursor ?? null,
         }),
       {
         query: t.Object({
           ...FilterQuery,
           // Elysia fills a missing optional enum with a value: the default must be explicit.
-          sort: t.Optional(
-            t.UnionEnum(["time", "duration", "active", "foreground", "title", "domain"], {
-              default: "time",
-            }),
-          ),
-          dir: t.Optional(t.UnionEnum(["desc", "asc"], { default: "desc" })),
-          group: t.Optional(
-            t.UnionEnum(["none", "date", "domain", "device", "session"], { default: "none" }),
-          ),
+          sort: t.Optional(t.UnionEnum(SORTS, { default: "time" })),
+          dir: t.Optional(t.UnionEnum(DIRS, { default: "desc" })),
+          group: t.Optional(t.UnionEnum(GROUPS, { default: "none" })),
           limit: t.Optional(t.Numeric({ minimum: 1, maximum: 500 })),
           cursor: t.Optional(t.String({ maxLength: 2000 })),
         }),
@@ -97,35 +74,14 @@ export function historyRoutes(ctx: AppContext) {
     )
     .get(
       "/visits/:id",
-      ({ session, params, status }) => {
-        const row = ctx.db
-          .query<
-            Parameters<typeof toVisitRow>[0] & { openerVisitId: number | null },
-            [number, number]
-          >(
-            `SELECT ${VISIT_COLUMNS}, v.opener_visit_id AS openerVisitId FROM visits v ${VISIT_JOINS} WHERE v.id = ? AND v.user_id = ?`,
-          )
-          .get(params.id, session.userId);
-        if (!row) return status(404, { code: "not_found" });
-        const titles = ctx.db
-          .query<{ title: string; observedAt: number }, [number]>(
-            "SELECT t.text AS title, s.observed_at AS observedAt FROM title_snapshots s JOIN titles t ON t.id = s.title_id WHERE s.visit_id = ? ORDER BY s.observed_at",
-          )
-          .all(row.id);
-        const intervals = ctx.db
-          .query<{ start: number; end: number; state: string }, [number]>(
-            "SELECT started_at AS start, ended_at AS end, state FROM activity_intervals WHERE visit_id = ? ORDER BY started_at",
-          )
-          .all(row.id);
-        const { openerVisitId, ...visit } = row;
-        return { visit: toVisitRow(visit), openerVisitId, titles, intervals };
-      },
+      ({ session, params, status }) =>
+        visitDetail(ctx.db, session.userId, params.id) ?? status(404, { code: "not_found" }),
       { params: t.Object({ id: t.Numeric() }) },
     )
     .delete(
       "/visits",
       ({ session, body, query }) => {
-        const deleted = deleteVisits(
+        const removed = deleteVisits(
           ctx.db,
           session.userId,
           body.ids
@@ -134,7 +90,8 @@ export function historyRoutes(ctx: AppContext) {
           ctx.now(),
         );
         pruneOrphans(ctx.db);
-        return { deleted };
+        if (removed.length) publishChanges(ctx, session.userId, { kinds: ["visits"], removed });
+        return { deleted: removed.length };
       },
       {
         query: t.Object({ tz: t.Optional(t.String({ maxLength: 64 })) }),

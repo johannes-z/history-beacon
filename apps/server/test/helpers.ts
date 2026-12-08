@@ -3,6 +3,7 @@ import { createApp } from "../src/app.ts";
 import { createOidc } from "../src/auth/oidc.ts";
 import { loadConfig } from "../src/config.ts";
 import { migrate, openDatabase } from "../src/db/db.ts";
+import { createLiveHub } from "../src/live/hub.ts";
 import { createLogger } from "../src/log.ts";
 import type { AppContext } from "../src/context.ts";
 import { upsertUser } from "../src/users.ts";
@@ -40,7 +41,8 @@ export function setup(opts: { env?: Record<string, string>; oidc?: boolean; db?:
   const log = createLogger("error");
   migrate(db, { backupPath: null, log });
   let clock = T0 + 3_600_000;
-  const ctx: AppContext = { db, config, log, now: () => clock };
+  const now = () => clock;
+  const ctx: AppContext = { db, config, log, now, live: createLiveHub(now) };
   const oidc =
     opts.oidc && config.oidc
       ? createOidc(config.oidc, config.appSecret, config.allowInsecureLocalhost)

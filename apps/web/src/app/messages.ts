@@ -39,6 +39,8 @@ const en = {
   "auth.error": "Sign-in failed ({code}).",
   "notFound.title": "Page not found",
   "notFound.back": "Go to history",
+  "live.down":
+    "Live updates are suspended: the connection to the server was lost. Reconnecting… Until then, pages show the data from when they were loaded.",
 } as const;
 
 const de: CatalogOf<typeof en> = {
@@ -80,6 +82,8 @@ const de: CatalogOf<typeof en> = {
   "auth.error": "Anmeldung fehlgeschlagen ({code}).",
   "notFound.title": "Seite nicht gefunden",
   "notFound.back": "Zum Verlauf",
+  "live.down":
+    "Live-Aktualisierungen sind ausgesetzt: Die Verbindung zum Server ist unterbrochen. Neuer Verbindungsversuch … Bis dahin zeigen Seiten den Stand beim Laden.",
 };
 
 export const shellMessages = { en, de };

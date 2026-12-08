@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 import type { AppContext } from "../context.ts";
 import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
+import { publishChanges } from "../live/publish.ts";
 import { getPreferences } from "../users.ts";
 import { purge } from "./purge.ts";
 import { getRetention, previewRetention, setRetention } from "./retention.ts";
@@ -72,7 +73,7 @@ export function dataRoutes(ctx: AppContext) {
         // An unbounded range would delete everything; "all" must be asked for explicitly.
         if (body.scope === "range" && body.from === undefined && body.to === undefined)
           return status(422, { code: "range_required" });
-        const deleted = purge(
+        const removed = purge(
           ctx.db,
           session.userId,
           body.scope === "all"
@@ -85,7 +86,9 @@ export function dataRoutes(ctx: AppContext) {
           now,
         );
         pruneOrphans(ctx.db);
+        const deleted = removed.length;
         ctx.log.info("data purged", { userId: session.userId, scope: body.scope, deleted });
+        publishChanges(ctx, session.userId, { kinds: ["visits", "activity"], removed });
         return { deleted };
       },
       {

@@ -14,14 +14,16 @@ file and serves a web app to search, browse and analyse it across all your brows
 
 - **Extension for Chrome, Brave and Edge** (Manifest V3): records visits, titles and foreground,
   active and idle time; sends each event right away over a live WebSocket connection, and works
-  offline with a local queue that is sent in batches once the server is reachable again. Open web
-  app pages refresh as new activity arrives (a reverse proxy must pass WebSocket upgrades). Replaces the browser's history page (Ctrl+H, `brave://history`) with a searchable,
-  day-by-day view of this browser's own history that links to the web app.
+  offline with a local queue that is sent in batches once the server is reachable again. In the web
+  app, the history list, visit details and open tabs update in place as new activity arrives, and
+  charts and totals refresh when shown, at most once a minute; a banner shows while live updates
+  are suspended (a reverse proxy must pass WebSocket upgrades). Replaces the browser's history page (Ctrl+H, `brave://history`) with a searchable,
+  day-by-day view of this browser's own history, consecutive pages of one site grouped as in the
+  web app, plus the tabs from other devices synced to the browser account; it links to the web app.
 - **Privacy first**: incognito is never recorded; tracking parameters, tokens and login, password
   and payment pages are stripped or dropped in the browser before anything is sent; exclusion rules
   can be set per browser and on the server. Admins choose how long the server keeps history
-  (forever by default, down to 30 days); each user can choose a shorter period for their own.
-- **History**: full-text search with a filter syntax (`site:github.com`, `-host:docs.github.com`,
+  (forever by default, down to 30 days); each user can choose a shorter period for their own.- **History**: full-text search with a filter syntax (`site:github.com`, `-host:docs.github.com`,
   `duration:>5m`, `device:laptop`, `after:2026-01-01`, `weekday:mon hour:14` …), grouping, column
   choice, bulk delete and CSV/JSON export.
 - **Dashboard, timeline, domains and sessions**: time per day, top sites and pages, a weekday × hour

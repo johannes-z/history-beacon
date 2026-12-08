@@ -12,6 +12,8 @@ const checkEvent = TypeCompiler.Compile(TelemetryEvent);
 
 /** Live and synced/imported copies of one visit are matched within this window. */
 const DEDUP_WINDOW_MS = 2000;
+/** History shows minutes; consecutive synced visits of one URL within one are one entry. */
+const MINUTE_MS = 60_000;
 
 const APPLY_ORDER: Record<TelemetryEvent["type"], number> = {
   session_start: 0,
@@ -98,6 +100,13 @@ export function applyBatch(
       `SELECT id, profile_id, client_id FROM visits
        WHERE url_id = ?2 AND started_at BETWEEN ?3 AND ?4 AND user_id = ?1 AND source = 'synced'`,
     ),
+    adjacentSynced: db.query<{ url_id: number }, [number, number, number, number]>(
+      `SELECT url_id FROM (SELECT url_id FROM visits WHERE user_id = ?1 AND source = 'synced'
+         AND started_at BETWEEN ?2 AND ?3 ORDER BY started_at DESC LIMIT 1)
+       UNION ALL
+       SELECT url_id FROM (SELECT url_id FROM visits WHERE user_id = ?1 AND source = 'synced'
+         AND started_at BETWEEN ?3 AND ?4 ORDER BY started_at LIMIT 1)`,
+    ),
     overlapping: db.query<
       { started_at: number; ended_at: number },
       [number, number, number, number]
@@ -125,6 +134,9 @@ export function applyBatch(
     if (isTombstoned(principal.profileId, visitId)) return "deleted";
     throw new Outcome("deferred", "visit_unknown");
   };
+
+  /** Visits and icons the current event touched; kept only if the event's savepoint is released. */
+  let touched = { changed: [] as number[], removed: [] as number[], iconHosts: [] as number[] };
 
   type Status = "accepted" | "duplicate";
   const handlers: { [T in TelemetryEvent["type"]]: (e: EventOf<T>) => Status } = {
@@ -178,6 +190,11 @@ export function applyBatch(
       ) {
         return "duplicate";
       }
+      if (synced) {
+        const minute = at - (at % MINUTE_MS);
+        const adjacent = q.adjacentSynced.all(userId, minute, at, minute + MINUTE_MS - 1);
+        if (adjacent.some((v) => v.url_id === page.urlId)) return "duplicate";
+      }
 
       let sessionRowId: number | null = null;
       if (!synced && e.sessionId) {
@@ -189,30 +206,33 @@ export function applyBatch(
         ? (q.visit.get(principal.profileId, e.openerVisitId)?.id ?? null)
         : null;
 
-      db.query(
-        `INSERT INTO visits (profile_id, user_id, client_id, page_id, url_id, host_id, session_id, tab_id, window_id,
+      const inserted = db
+        .query(
+          `INSERT INTO visits (profile_id, user_id, client_id, page_id, url_id, host_id, session_id, tab_id, window_id,
            started_at, transition, qualifiers, source, opener_visit_id, foreground_ms, active_ms, clock_offset_ms, received_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        profileId,
-        userId,
-        e.visitId,
-        page.pageId,
-        page.urlId,
-        page.hostId,
-        sessionRowId,
-        synced ? null : (e.tabId ?? null),
-        synced ? null : (e.windowId ?? null),
-        at,
-        e.transition,
-        e.qualifiers.join(","),
-        e.source,
-        opener,
-        live ? 0 : null,
-        live ? 0 : null,
-        shift,
-        receivedAt,
-      );
+        )
+        .run(
+          profileId,
+          userId,
+          e.visitId,
+          page.pageId,
+          page.urlId,
+          page.hostId,
+          sessionRowId,
+          synced ? null : (e.tabId ?? null),
+          synced ? null : (e.windowId ?? null),
+          at,
+          e.transition,
+          e.qualifiers.join(","),
+          e.source,
+          opener,
+          live ? 0 : null,
+          live ? 0 : null,
+          shift,
+          receivedAt,
+        );
+      touched.changed.push(Number(inserted.lastInsertRowid));
       if (e.title) {
         db.query(
           "INSERT INTO title_snapshots (visit_id, title_id, observed_at, client_id) SELECT id, (SELECT title_id FROM pages WHERE id = ?), ?, ? FROM visits WHERE profile_id = ? AND client_id = ?",
@@ -231,6 +251,7 @@ export function applyBatch(
             "INSERT OR IGNORE INTO tombstones (profile_id, client_id, deleted_at) VALUES (?, ?, ?)",
           ).run(dup.profile_id, dup.client_id, receivedAt);
           db.query("DELETE FROM visits WHERE id = ?").run(dup.id);
+          touched.removed.push(dup.id);
         }
       }
       categorizeDomain(db, userId, page.domainId);
@@ -262,6 +283,7 @@ export function applyBatch(
         .get(visit.id);
       if (!latest || at >= latest.at) {
         db.query("UPDATE visits SET page_id = ? WHERE id = ?").run(page.pageId, visit.id);
+        touched.changed.push(visit.id);
       }
       return "accepted";
     },
@@ -277,7 +299,9 @@ export function applyBatch(
            WHERE excluded.updated_at > host_icons.updated_at`,
         )
         .run(userId, visit.host_id, e.favIconUrl, time(e.at));
-      return r.changes ? "accepted" : "duplicate";
+      if (!r.changes) return "duplicate";
+      touched.iconHosts.push(visit.host_id);
+      return "accepted";
     },
 
     visit_end(e) {
@@ -289,6 +313,7 @@ export function applyBatch(
         e.reason,
         visit.id,
       );
+      touched.changed.push(visit.id);
       return "accepted";
     },
 
@@ -347,6 +372,7 @@ export function applyBatch(
           `UPDATE visits SET foreground_ms = coalesce(foreground_ms, 0) + ?2,
              active_ms = coalesce(active_ms, 0) + ?3 WHERE id = ?1`,
         ).run(visitRowId, total, e.state === "active" ? total : 0);
+        touched.changed.push(visitRowId);
       }
       return "accepted";
     },
@@ -403,14 +429,19 @@ export function applyBatch(
   valid.sort((a, b) => APPLY_ORDER[a.event.type] - APPLY_ORDER[b.event.type] || a.index - b.index);
 
   const acceptedTypes = new Set<TelemetryEvent["type"]>();
+  const changes = { changed: [] as number[], removed: [] as number[], iconHosts: [] as number[] };
   db.transaction(() => {
     for (const { index, event } of valid) {
       db.run("SAVEPOINT event");
+      touched = { changed: [], removed: [], iconHosts: [] };
       try {
         const status = apply(event);
         results[index] = { eventId: event.eventId, status };
         if (status === "accepted") acceptedTypes.add(event.type);
         db.run("RELEASE event");
+        changes.changed.push(...touched.changed);
+        changes.removed.push(...touched.removed);
+        changes.iconHosts.push(...touched.iconHosts);
       } catch (err) {
         db.run("ROLLBACK TO event");
         db.run("RELEASE event");
@@ -435,5 +466,5 @@ export function applyBatch(
       firstError && "code" in firstError ? firstError.code : null,
     );
   })();
-  return { results, offset, acceptedTypes };
+  return { results, offset, acceptedTypes, changes };
 }

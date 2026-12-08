@@ -12,6 +12,8 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
+  MessageBar,
+  MessageBarBody,
   NavDrawer,
   NavDrawerBody,
   NavDrawerHeader,
@@ -44,6 +46,7 @@ import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { Fragment, useState, type ReactNode } from "react";
 import { api, unwrap } from "../api.ts";
 import { useT } from "../display.tsx";
+import { useLiveStatus } from "../live/LiveProvider.tsx";
 import { shellMessages } from "../messages.ts";
 import type { RangeKey } from "../search.ts";
 import { useMe, usePreferences, useSavePreferences } from "../session.ts";
@@ -100,6 +103,7 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground3,
   },
   contentNarrow: { padding: `${tokens.spacingVerticalXL} ${tokens.spacingHorizontalL}` },
+  banner: { marginBottom: tokens.spacingVerticalL },
   navHeader: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
   grow: { flexGrow: 1 },
   narrowTools: {
@@ -260,6 +264,7 @@ export function AppShell(props: { children: ReactNode }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const selected = NAV.find((n) => pathname.startsWith(n.path))?.path ?? "/history";
+  const liveStatus = useLiveStatus();
   const tools = (
     <>
       <GlobalSearchBox />
@@ -334,6 +339,11 @@ export function AppShell(props: { children: ReactNode }) {
           {narrow && <div className={styles.narrowTools}>{tools}</div>}
         </header>
         <main className={mergeClasses(styles.content, narrow && styles.contentNarrow)}>
+          {liveStatus === "down" && (
+            <MessageBar intent="warning" className={styles.banner}>
+              <MessageBarBody>{t("live.down")}</MessageBarBody>
+            </MessageBar>
+          )}
           <PageError />
           {props.children}
         </main>

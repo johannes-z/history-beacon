@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { OpenTabs } from "@hb/shared/visits";
 
 const DEFAULT_SYNC_INTERVAL_MS = 60_000;
 
@@ -15,7 +16,7 @@ type TabRow = {
  * Open tabs are derived from visits: those without an end in the profile's latest unfinished
  * browser session. The tab in front is the visit of the profile's latest active/idle interval.
  */
-export function openTabs(db: Database, userId: number, now: number) {
+export function openTabs(db: Database, userId: number, now: number): OpenTabs {
   const profiles = db
     .query<
       {

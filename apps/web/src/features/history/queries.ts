@@ -1,3 +1,4 @@
+import type { Dir, Group, Sort } from "@hb/shared/visits";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -5,14 +6,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, ApiError, unwrap } from "../../app/api.ts";
+import { useLive } from "../../app/live/context.ts";
 
-export const SORTS = ["time", "duration", "active", "foreground", "title", "domain"] as const;
-export type Sort = (typeof SORTS)[number];
-export const DIRS = ["desc", "asc"] as const;
-type Dir = (typeof DIRS)[number];
-export const GROUPS = ["none", "date", "domain", "device", "session"] as const;
-export type Group = (typeof GROUPS)[number];
+export { DIRS, GROUPS, SORTS, type Group, type Sort } from "@hb/shared/visits";
 
 /** The filter shared by the list, bulk delete and export: search string plus resolved date range. */
 export type VisitFilter = {
@@ -25,9 +23,30 @@ export type ListOrder = { sort: Sort; dir: Dir; group: Group };
 
 const PAGE_SIZE = 100;
 
+const visitsKey = (filter: VisitFilter, order: ListOrder) => ["visits", filter, order] as const;
+export const visitKey = (id: number) => ["visit", id] as const;
+export const OPEN_TABS_KEY = ["tabs", "open"] as const;
+
+/** The loaded pages stay current: the live channel pushes changed and removed rows into them. */
 export function useVisits(filter: VisitFilter, order: ListOrder) {
+  const live = useLive();
+  const { q, from, to, tz } = filter;
+  const { sort, dir, group } = order;
+  useEffect(
+    () =>
+      live.watchList(visitsKey({ q, from, to, tz }, { sort, dir, group }), {
+        q,
+        from,
+        to,
+        tz,
+        sort,
+        dir,
+        group,
+      }),
+    [live, q, from, to, tz, sort, dir, group],
+  );
   return useInfiniteQuery({
-    queryKey: ["visits", filter, order],
+    queryKey: visitsKey(filter, order),
     queryFn: async ({ pageParam }) => {
       try {
         return await unwrap(
@@ -60,10 +79,12 @@ export type Visit = NonNullable<
   ReturnType<typeof useVisits>["data"]
 >["pages"][number]["items"][number];
 
-/** `null` when the visit doesn't exist (any more): an answer, not a failure. */
+/** `null` when the visit doesn't exist (any more): an answer, not a failure. Kept current by the live channel. */
 export function useVisit(id: number) {
+  const live = useLive();
+  useEffect(() => live.watchVisit(id), [live, id]);
   return useQuery({
-    queryKey: ["visit", id],
+    queryKey: visitKey(id),
     queryFn: async () => {
       try {
         return await unwrap(api.visits({ id }).get());
@@ -83,9 +104,12 @@ export function useDevices() {
   });
 }
 
+/** Kept current by the live channel while enabled. */
 export function useOpenTabs(enabled: boolean) {
+  const live = useLive();
+  useEffect(() => (enabled ? live.watchTabs() : undefined), [live, enabled]);
   return useQuery({
-    queryKey: ["tabs", "open"],
+    queryKey: OPEN_TABS_KEY,
     queryFn: () => unwrap(api.tabs.open.get()),
     enabled,
     // Profiles sync about once a minute; refreshing as often keeps the Live badge honest.

@@ -1,13 +1,18 @@
+import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Elysia } from "elysia";
-import { LIVE_CLOSE } from "@hb/shared/live";
+import { LIVE_CLOSE, WebClientMessage, type WebWatch } from "@hb/shared/live";
+import { parseSearch } from "@hb/shared/search";
 import { sessionActive } from "../auth/sessions.ts";
 import type { AppContext } from "../context.ts";
+import { filterOf } from "../history/filters.ts";
 import { originAllowed, sessionGuard, sessionLimits } from "../http.ts";
-import type { LiveHub } from "./hub.ts";
 
-/** Change notifications for signed-in web sessions; the payload names kinds of data, never data. */
-export function webLiveRoutes(ctx: AppContext, live: LiveHub) {
-  const releases = new Map<string, () => void>();
+const checkMessage = TypeCompiler.Compile(WebClientMessage);
+const NOTHING: WebWatch = { lists: [], visitId: null, tabs: false };
+
+/** Live data for signed-in web sessions: each says what it shows, and gets pushed only that. */
+export function webLiveRoutes(ctx: AppContext) {
+  const connections = new Map<string, { watch: WebWatch; release: () => void }>();
 
   return new Elysia().use(sessionGuard(ctx)).ws("/live", {
     // Browsers send cookies with cross-site WebSocket handshakes: only our own origin may connect.
@@ -16,25 +21,40 @@ export function webLiveRoutes(ctx: AppContext, live: LiveHub) {
     },
     open(ws) {
       const { session } = ws.data;
-      releases.set(
-        ws.id,
-        live.add({
-          userId: session.userId,
-          listens: true,
-          isValid: (at) => sessionActive(ctx.db, session.idHash, sessionLimits(ctx), at),
-          send: (data) => {
-            ws.send(data);
-          },
-          close: (code, reason) => ws.close(code, reason),
-        }),
-      );
+      const conn: { watch: WebWatch; release: () => void } = {
+        watch: NOTHING,
+        release: () => undefined,
+      };
+      conn.release = ctx.live.add({
+        userId: session.userId,
+        watch: () => conn.watch,
+        isValid: (at) => sessionActive(ctx.db, session.idHash, sessionLimits(ctx), at),
+        send: (data) => {
+          ws.send(data);
+        },
+        close: (code, reason) => ws.close(code, reason),
+      });
+      connections.set(ws.id, conn);
     },
-    message(ws) {
-      ws.close(LIVE_CLOSE.badMessage, "unexpected_message");
+    message(ws, raw) {
+      const conn = connections.get(ws.id);
+      if (!conn) return;
+      if (!checkMessage.Check(raw)) return ws.close(LIVE_CLOSE.badMessage, "bad_message");
+      // A list with an unknown zone or an unreadable search loads nothing, so it has no rows to push.
+      const lists = raw.lists.filter((list) => {
+        try {
+          filterOf(ws.data.session.userId, list);
+        } catch (err) {
+          if (err instanceof RangeError) return false;
+          throw err;
+        }
+        return parseSearch(list.q).errors.length === 0;
+      });
+      conn.watch = { lists, visitId: raw.visitId, tabs: raw.tabs };
     },
     close(ws) {
-      releases.get(ws.id)?.();
-      releases.delete(ws.id);
+      connections.get(ws.id)?.release();
+      connections.delete(ws.id);
     },
   });
 }

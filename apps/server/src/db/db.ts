@@ -6,6 +6,7 @@ import init from "./migrations/0001_init.sql" with { type: "text" };
 import hostIcons from "./migrations/0002_host_icons.sql" with { type: "text" };
 import serverSettings from "./migrations/0003_server_settings.sql" with { type: "text" };
 import syncedVisitKey from "./migrations/0004_synced_visit_key.sql" with { type: "text" };
+import syncedMinuteDedup from "./migrations/0005_synced_minute_dedup.sql" with { type: "text" };
 
 type Migration = { version: number; name: string; sql: string };
 
@@ -14,6 +15,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 2, name: "host_icons", sql: hostIcons },
   { version: 3, name: "server_settings", sql: serverSettings },
   { version: 4, name: "synced_visit_key", sql: syncedVisitKey },
+  { version: 5, name: "synced_minute_dedup", sql: syncedMinuteDedup },
 ];
 
 export function openDatabase(path: string): Database {

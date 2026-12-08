@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { IngestBatch, IngestResponse, literals } from "./telemetry.ts";
+import { ListedVisit, ListSpec, OpenTabs, VisitDetail } from "./visits.ts";
 
 export const DEVICE_LIVE_PATH = "/api/v1/ingest/live";
 export const WEB_LIVE_PATH = "/api/v1/live";
@@ -37,8 +38,42 @@ export type DeviceServerMessage = Static<typeof DeviceServerMessage>;
 export const LIVE_KINDS = ["visits", "activity", "devices", "tabs"] as const;
 export type LiveKind = (typeof LIVE_KINDS)[number];
 
-export const WebServerMessage = Type.Object({
-  type: Type.Literal("changed"),
-  kinds: Type.Array(literals(LIVE_KINDS), { maxItems: LIVE_KINDS.length }),
+export const MAX_WATCHED_LISTS = 4;
+
+/** What a web session shows; the server pushes only data for it. Replaces the previous watch. */
+export const WebClientMessage = Type.Object({
+  type: Type.Literal("watch"),
+  lists: Type.Array(
+    Type.Composite([Type.Object({ id: Type.String({ maxLength: 4096 }) }), ListSpec]),
+    { maxItems: MAX_WATCHED_LISTS },
+  ),
+  visitId: Type.Union([Type.Integer(), Type.Null()]),
+  tabs: Type.Boolean(),
 });
+export type WebClientMessage = Static<typeof WebClientMessage>;
+export type WebWatch = Omit<WebClientMessage, "type">;
+
+const Ids = Type.Array(Type.Integer());
+
+export const WebServerMessage = Type.Union([
+  /** Aggregates over these kinds of data changed; they are refreshed when next shown. */
+  Type.Object({
+    type: Type.Literal("stale"),
+    kinds: Type.Array(literals(LIVE_KINDS), { maxItems: LIVE_KINDS.length }),
+  }),
+  Type.Object({ type: Type.Literal("removed"), ids: Ids }),
+  /** Changed visits of one watched list: rows that match it, and ids that no longer do. */
+  Type.Object({
+    type: Type.Literal("rows"),
+    list: Type.String(),
+    upserted: Type.Array(ListedVisit),
+    dropped: Ids,
+  }),
+  Type.Object({ type: Type.Literal("visit"), detail: VisitDetail }),
+  Type.Object({ type: Type.Literal("tabs"), tabs: OpenTabs }),
+  Type.Object({
+    type: Type.Literal("icons"),
+    icons: Type.Array(Type.Object({ host: Type.String(), faviconUrl: Type.String() })),
+  }),
+]);
 export type WebServerMessage = Static<typeof WebServerMessage>;

@@ -1,5 +1,12 @@
 import type { Database } from "bun:sqlite";
 import {
+  decodeCursor,
+  encodeCursor,
+  type ListedVisit,
+  type VisitDetail,
+  type VisitRow,
+} from "@hb/shared/visits";
+import {
   GROUP_EXPR,
   keysetAfter,
   SORT_EXPR,
@@ -10,31 +17,6 @@ import {
   type SqlParam,
   type VisitFilter,
 } from "./filters.ts";
-
-type VisitRow = {
-  id: number;
-  startedAt: number;
-  endedAt: number | null;
-  durationMs: number | null;
-  foregroundMs: number | null;
-  activeMs: number | null;
-  url: string;
-  title: string;
-  host: string;
-  domain: string;
-  deviceId: number;
-  deviceName: string;
-  profileId: number;
-  profileName: string;
-  browser: string;
-  sessionId: number | null;
-  transition: string;
-  qualifiers: string[];
-  source: string;
-  endReason: string | null;
-  faviconUrl: string | null;
-  groupKey: string | null;
-};
 
 type RawRow = Omit<VisitRow, "qualifiers" | "durationMs"> & {
   qualifiers: string;
@@ -60,7 +42,9 @@ type ListOptions = {
   dir: "asc" | "desc";
   group: GroupKey;
   limit: number;
-  cursor: SqlParam[] | null;
+  cursor: string | null;
+  /** Only these visits: the live channel checks which changed visits a list shows. */
+  ids?: readonly number[];
 };
 
 function orderColumns(o: Pick<ListOptions, "sort" | "dir" | "group">): OrderCol[] {
@@ -85,57 +69,71 @@ export function toVisitRow(
 }
 
 /** Keyset pagination: the cursor holds the last row's order values, so deep pages cost the same as the first. */
-export function listVisits(db: Database, o: ListOptions) {
+export function listVisits(
+  db: Database,
+  o: ListOptions,
+): { items: ListedVisit[]; nextCursor: string | null } {
   const where = visitWhere(o.filter);
   const cols = orderColumns(o);
   const conditions = [where.sql];
   const params: SqlParam[] = [...where.params];
   if (o.cursor) {
-    const after = keysetAfter(cols, o.cursor);
+    const after = keysetAfter(cols, decodeCursor(o.cursor));
     conditions.push(after.sql);
     params.push(...after.params);
   }
-  const groupExpr = o.group !== "none" && o.group !== "date" ? GROUP_EXPR[o.group] : "NULL";
+  if (o.ids) {
+    conditions.push("v.id IN (SELECT value FROM json_each(?))");
+    params.push(JSON.stringify(o.ids));
+  }
+  const groupExpr = o.group === "none" || o.group === "date" ? null : GROUP_EXPR[o.group];
   const sql = `
-    SELECT ${VISIT_COLUMNS}, ${SORT_EXPR[o.sort].expr} AS sortValue, ${groupExpr} AS groupValue
+    SELECT ${VISIT_COLUMNS}, ${SORT_EXPR[o.sort].expr} AS sortValue, ${groupExpr ?? "NULL"} AS groupValue
     FROM visits v ${VISIT_JOINS}
     WHERE ${conditions.join(" AND ")}
     ORDER BY ${cols.map((c) => `${c.expr} ${c.dir}`).join(", ")}
     LIMIT ?`;
   const rows = db.query<RawRow, SqlParam[]>(sql).all(...params, o.limit + 1);
-  const page = rows.slice(0, o.limit);
-  const last = page.at(-1);
-  const nextCursor =
-    rows.length > o.limit && last
-      ? [...(groupExpr === "NULL" ? [] : [last.groupValue]), last.sortValue, last.id]
-      : null;
+  const items = rows.slice(0, o.limit).map(({ sortValue, groupValue, ...r }) => ({
+    ...toVisitRow(r, groupValue === null || groupValue === undefined ? null : String(groupValue)),
+    order: [...(groupExpr === null ? [] : [groupValue]), sortValue, r.id],
+  }));
+  const last = items.at(-1);
   return {
-    items: page.map(({ sortValue: _s, groupValue, ...r }) =>
-      toVisitRow(r, groupValue === null || groupValue === undefined ? null : String(groupValue)),
-    ),
-    nextCursor: nextCursor ? Buffer.from(JSON.stringify(nextCursor)).toString("base64url") : null,
+    items,
+    nextCursor: rows.length > o.limit && last ? encodeCursor(last.order) : null,
   };
 }
 
-export function decodeCursor(cursor: string | undefined): SqlParam[] | null {
-  if (!cursor) return null;
-  const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  if (
-    !Array.isArray(parsed) ||
-    parsed.some((v) => v !== null && typeof v !== "string" && typeof v !== "number")
-  ) {
-    throw new RangeError("invalid cursor");
-  }
-  return parsed;
+/** One visit with its title history and activity; null when the user has no such visit. */
+export function visitDetail(db: Database, userId: number, id: number): VisitDetail | null {
+  const row = db
+    .query<Parameters<typeof toVisitRow>[0] & { openerVisitId: number | null }, [number, number]>(
+      `SELECT ${VISIT_COLUMNS}, v.opener_visit_id AS openerVisitId FROM visits v ${VISIT_JOINS} WHERE v.id = ? AND v.user_id = ?`,
+    )
+    .get(id, userId);
+  if (!row) return null;
+  const titles = db
+    .query<{ title: string; observedAt: number }, [number]>(
+      "SELECT t.text AS title, s.observed_at AS observedAt FROM title_snapshots s JOIN titles t ON t.id = s.title_id WHERE s.visit_id = ? ORDER BY s.observed_at",
+    )
+    .all(row.id);
+  const intervals = db
+    .query<{ start: number; end: number; state: string }, [number]>(
+      "SELECT started_at AS start, ended_at AS end, state FROM activity_intervals WHERE visit_id = ? ORDER BY started_at",
+    )
+    .all(row.id);
+  const { openerVisitId, ...visit } = row;
+  return { visit: toVisitRow(visit), openerVisitId, titles, intervals };
 }
 
-/** Deletes visits matching ids or a filter, tombstoning them so queued re-deliveries can't bring them back. */
+/** Deletes visits matching ids or a filter, tombstoning them so queued re-deliveries can't bring them back; returns the deleted ids. */
 export function deleteVisits(
   db: Database,
   userId: number,
   target: { ids: number[] } | { filter: VisitFilter },
   now: number,
-) {
+): number[] {
   const where =
     "ids" in target
       ? {
@@ -148,11 +146,11 @@ export function deleteVisits(
       `INSERT OR IGNORE INTO tombstones (profile_id, client_id, deleted_at)
        SELECT v.profile_id, v.client_id, ${Number(now)} FROM visits v WHERE ${where.sql}`,
     ).run(...where.params);
-    const r = db
-      .query<unknown, SqlParam[]>(
-        `DELETE FROM visits WHERE id IN (SELECT v.id FROM visits v WHERE ${where.sql})`,
+    return db
+      .query<{ id: number }, SqlParam[]>(
+        `DELETE FROM visits WHERE id IN (SELECT v.id FROM visits v WHERE ${where.sql}) RETURNING id`,
       )
-      .run(...where.params);
-    return r.changes;
+      .all(...where.params)
+      .map((r) => r.id);
   })();
 }

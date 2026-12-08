@@ -346,7 +346,9 @@ describe("synced devices", () => {
     await env.send(chrome, [s]);
     const { deleteVisits } = await import("../src/history/query.ts");
     const ids = env.db.query<{ id: number }, []>("SELECT id FROM visits").all();
-    expect(deleteVisits(env.db, user.id, { ids: ids.map((r) => r.id) }, env.now())).toBe(1);
+    expect(deleteVisits(env.db, user.id, { ids: ids.map((r) => r.id) }, env.now())).toEqual(
+      ids.map((r) => r.id),
+    );
     for (const key of [edge, chrome])
       expect(
         (await env.send(key, [{ ...s, eventId: crypto.randomUUID() }])).results[0]?.status,
@@ -379,7 +381,7 @@ describe("synced devices", () => {
     ]);
     // The state before the migration: the same synced visit stored for both browsers' placeholders.
     env.db.run("DROP INDEX visits_synced_key");
-    env.db.run("DELETE FROM schema_migrations WHERE version = 4");
+    env.db.run("DELETE FROM schema_migrations WHERE version >= 4");
     env.db.run(
       `INSERT INTO visits (profile_id, user_id, client_id, page_id, url_id, host_id, started_at, transition, source, received_at)
        SELECT (SELECT profile_id FROM visits WHERE url_id != v.url_id AND source = 'synced'), user_id, client_id,
@@ -414,6 +416,65 @@ describe("synced devices", () => {
     expect(
       env.db.query("SELECT name FROM sqlite_master WHERE name = 'visits_synced_key'").get(),
     ).toEqual({ name: "visits_synced_key" });
+  });
+
+  test("consecutive synced visits of one URL within one minute are one entry", async () => {
+    const env = setup();
+    const key = await env.join(env.user().syncCode);
+    const res = await env.send(key, [
+      synced("https://a.com/", T0 + 20_274),
+      synced("https://a.com/", T0 + 28_569),
+      synced("https://b.com/", T0 + 30_000),
+      synced("https://a.com/", T0 + 40_510),
+      synced("https://a.com/", T0 + 42_800),
+      synced("https://a.com/", T0 + 60_000),
+    ]);
+    expect(res.results.map((r) => r.status)).toEqual([
+      "accepted",
+      "duplicate",
+      "accepted",
+      "accepted",
+      "duplicate",
+      "accepted",
+    ]);
+    // A late repeat arriving before the kept visit is a duplicate too.
+    const late = await env.send(key, [synced("https://a.com/", T0 + 10_000)]);
+    expect(late.results[0]?.status).toBe("duplicate");
+  });
+
+  test("migration 5 keeps the first of consecutive synced visits of one URL within one minute", async () => {
+    const env = setup();
+    const key = await env.join(env.user().syncCode);
+    await env.send(key, [
+      synced("https://a.com/", T0 + 20_274),
+      synced("https://b.com/", T0 + 30_000),
+      synced("https://a.com/", T0 + 40_510),
+      synced("https://a.com/", T0 + 60_000),
+    ]);
+    // The state before the migration: repeats stored a few seconds after a kept visit.
+    env.db.run("DELETE FROM schema_migrations WHERE version = 5");
+    const repeat = synced("https://a.com/", T0 + 28_569);
+    for (const [clientId, from, at] of [
+      [repeat.visitId, T0 + 20_274, repeat.at],
+      ["synced:repeat-2", T0 + 40_510, T0 + 42_800],
+    ] as const)
+      env.db
+        .query(
+          `INSERT INTO visits (profile_id, user_id, client_id, page_id, url_id, host_id, started_at, transition, source, received_at)
+           SELECT profile_id, user_id, ?, page_id, url_id, host_id, ?, transition, source, received_at
+           FROM visits WHERE started_at = ?`,
+        )
+        .run(clientId, at, from);
+    expect(env.count("visits")).toBe(6);
+
+    const { migrate } = await import("../src/db/db.ts");
+    const { createLogger } = await import("../src/log.ts");
+    migrate(env.db, { backupPath: null, log: createLogger("error") });
+
+    expect(env.db.query("SELECT started_at FROM visits ORDER BY started_at").all()).toEqual(
+      [20_274, 30_000, 40_510, 60_000].map((d) => ({ started_at: T0 + d })),
+    );
+    expect((await env.send(key, [repeat])).results[0]?.status).toBe("duplicate");
   });
 
   test("the open tabs of a synced device reported by several browsers are listed once", async () => {

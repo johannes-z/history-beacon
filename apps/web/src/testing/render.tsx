@@ -11,8 +11,10 @@ import {
   type RouteComponent,
 } from "@tanstack/react-router";
 import { render, renderHook } from "@testing-library/react/pure";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { DisplayProvider } from "../app/display.tsx";
+import { LiveContext } from "../app/live/context.ts";
+import { createLive } from "../app/live/live.ts";
 
 /** Fixed zone and language so formatted dates are deterministic. */
 export const TEST_PREFERENCES: Preferences = {
@@ -26,12 +28,16 @@ function createQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
+/** The live channel is never connected in tests: views register what they show, nothing is pushed. */
 function Providers(props: { prefs: Preferences; client: QueryClient; children: ReactNode }) {
+  const [live] = useState(() => createLive(props.client));
   return (
     <QueryClientProvider client={props.client}>
-      <DisplayProvider prefs={props.prefs}>
-        <FluentProvider theme={webLightTheme}>{props.children}</FluentProvider>
-      </DisplayProvider>
+      <LiveContext value={live}>
+        <DisplayProvider prefs={props.prefs}>
+          <FluentProvider theme={webLightTheme}>{props.children}</FluentProvider>
+        </DisplayProvider>
+      </LiveContext>
     </QueryClientProvider>
   );
 }

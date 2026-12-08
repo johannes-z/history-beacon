@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { isRetentionDays, shortensRetention, type RetentionDays } from "@hb/shared/retention";
 import type { AppContext } from "../context.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
+import { publishChanges } from "../live/publish.ts";
 import { getPreferences } from "../users.ts";
 import { purge } from "./purge.ts";
 
@@ -46,7 +47,11 @@ const stricter = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.min(a, b);
 
 /** Applies the server's and each user's retention period, whichever is shorter, and prunes bookkeeping tables. */
-export function runRetention(db: Database, now: number): number {
+export function runRetention(
+  db: Database,
+  now: number,
+  onPurged?: (userId: number, removed: number[]) => void,
+): number {
   const serverDays = getRetention(db).days;
   const users = db.query<{ id: number }, []>("SELECT id FROM users").all();
   let deleted = 0;
@@ -54,7 +59,9 @@ export function runRetention(db: Database, now: number): number {
     const days = stricter(serverDays, getPreferences(db, u.id).retentionDays);
     if (days !== null) {
       const to = retentionCutoff(days, now) - 1;
-      deleted += purge(db, u.id, { from: 0, to, domain: null }, now);
+      const removed = purge(db, u.id, { from: 0, to, domain: null }, now);
+      deleted += removed.length;
+      if (removed.length) onPurged?.(u.id, removed);
     }
   }
   db.query("DELETE FROM tombstones WHERE deleted_at < ?").run(now - TOMBSTONE_TTL_MS);
@@ -68,7 +75,9 @@ export function runRetention(db: Database, now: number): number {
 }
 
 function applyRetention(ctx: AppContext): number {
-  const deleted = runRetention(ctx.db, ctx.now());
+  const deleted = runRetention(ctx.db, ctx.now(), (userId, removed) =>
+    publishChanges(ctx, userId, { kinds: ["visits", "activity"], removed }),
+  );
   ctx.log[deleted ? "info" : "debug"]("retention applied", { deletedVisits: deleted });
   return deleted;
 }

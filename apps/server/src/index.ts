@@ -3,6 +3,7 @@ import { createOidc } from "./auth/oidc.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { scheduleRetention } from "./data/retention.ts";
 import { migrate, openDatabase } from "./db/db.ts";
+import { createLiveHub } from "./live/hub.ts";
 import { createLogger } from "./log.ts";
 
 function start() {
@@ -19,7 +20,8 @@ function start() {
   const log = createLogger(config.logLevel);
   const db = openDatabase(config.databasePath);
   migrate(db, { backupPath: config.databasePath === ":memory:" ? null : config.databasePath, log });
-  const ctx = { db, config, log, now: () => Date.now() };
+  const now = () => Date.now();
+  const ctx = { db, config, log, now, live: createLiveHub(now) };
   const oidc = config.oidc
     ? createOidc(config.oidc, config.appSecret, config.allowInsecureLocalhost)
     : null;

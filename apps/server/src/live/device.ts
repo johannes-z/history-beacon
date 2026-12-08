@@ -5,7 +5,6 @@ import { authenticateKey, keyActive, type IngestPrincipal } from "../auth/apiKey
 import type { AppContext } from "../context.ts";
 import { ingestEvents, touchProfile } from "../ingest/events.ts";
 import type { RateLimiter } from "../rateLimit.ts";
-import type { LiveHub } from "./hub.ts";
 
 const checkMessage = TypeCompiler.Compile(DeviceClientMessage);
 const DEVICE_AUTH_TIMEOUT_MS = 10_000;
@@ -17,7 +16,7 @@ type Connection = {
 };
 
 /** The extension's live channel: same key, validation, rate limit and ingest path as `POST ingest/events`. */
-export function deviceLiveRoutes(ctx: AppContext, live: LiveHub, limiter: RateLimiter) {
+export function deviceLiveRoutes(ctx: AppContext, limiter: RateLimiter) {
   const connections = new Map<string, Connection>();
 
   return new Elysia().ws("/live", {
@@ -47,9 +46,9 @@ export function deviceLiveRoutes(ctx: AppContext, live: LiveHub, limiter: RateLi
           return ws.close(LIVE_CLOSE.installationMismatch, "installation_mismatch");
         clearTimeout(conn.authTimer);
         conn.principal = principal;
-        conn.release = live.add({
+        conn.release = ctx.live.add({
           userId: principal.userId,
-          listens: false,
+          watch: null,
           isValid: (at) => keyActive(ctx.db, principal.keyId, at),
           send: () => undefined,
           close: (code, reason) => ws.close(code, reason),
@@ -71,7 +70,7 @@ export function deviceLiveRoutes(ctx: AppContext, live: LiveHub, limiter: RateLi
       const wait = limiter.take(`key:${principal.keyId}`, now);
       if (wait > 0) return ws.close(LIVE_CLOSE.rateLimited, String(wait));
       try {
-        const outcome = ingestEvents(ctx, live, principal, msg.batch);
+        const outcome = ingestEvents(ctx, principal, msg.batch);
         if (!outcome.ok) return ws.close(LIVE_CLOSE.installationMismatch, outcome.code);
         return reply({ type: "results", results: outcome.results, serverTime: outcome.serverTime });
       } catch (err) {

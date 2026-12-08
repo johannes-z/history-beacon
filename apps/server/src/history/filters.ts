@@ -1,5 +1,6 @@
 import { parseLocalDateTime } from "@hb/shared/format";
 import { parseSearch, WEEKDAYS, type SearchError, type SearchTerm } from "@hb/shared/search";
+import type { Group as GroupKey, Sort as SortKey } from "@hb/shared/visits";
 import { hourSql, offsetSegments, weekdaySql } from "../stats/buckets.ts";
 
 export type SqlParam = string | number | null;
@@ -12,6 +13,25 @@ export type VisitFilter = {
   to: number | null;
   timeZone: string;
 };
+
+function validTimeZone(tz: string | undefined): string {
+  if (!tz) return "UTC";
+  // Throws RangeError for unknown zones; mapped to 400 by the error handler.
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone;
+}
+
+export function filterOf(
+  userId: number,
+  q: { q?: string; from?: number; to?: number; tz?: string },
+): VisitFilter {
+  return {
+    userId,
+    q: q.q ?? "",
+    from: q.from ?? null,
+    to: q.to ?? null,
+    timeZone: validTimeZone(q.tz),
+  };
+}
 
 export class SearchSyntaxError extends Error {
   constructor(readonly errors: SearchError[]) {
@@ -196,8 +216,7 @@ export function visitWhere(f: VisitFilter, opts: { includeObserved?: boolean } =
   return { sql: parts.join(" AND "), params };
 }
 
-export type SortKey = "time" | "duration" | "active" | "foreground" | "title" | "domain";
-export type GroupKey = "none" | "date" | "domain" | "device" | "session";
+export type { GroupKey, SortKey };
 
 export const SORT_EXPR: Record<SortKey, { expr: string; numeric: boolean }> = {
   time: { expr: "v.started_at", numeric: true },

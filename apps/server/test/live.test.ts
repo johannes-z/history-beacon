@@ -192,7 +192,7 @@ describe("web socket", () => {
     expect(await connect(WEB_LIVE_PATH, webHeaders(s.token)).opened).toBe(true);
   });
 
-  test("notifies the owner's sessions after ingest commits, never another user's", async () => {
+  test("marks aggregates stale after ingest commits, never another user's", async () => {
     const env = setup();
     const alice = await device(env);
     const bob = env.user("bob");
@@ -214,7 +214,7 @@ describe("web socket", () => {
       },
     });
     const message = await aliceWeb.next();
-    expect(message).toMatchObject({ type: "changed" });
+    expect(message).toMatchObject({ type: "stale" });
     const kinds = message && typeof message === "object" ? Reflect.get(message, "kinds") : null;
     expect(Array.isArray(kinds) ? [...kinds].sort() : kinds).toEqual([
       "activity",
@@ -222,13 +222,108 @@ describe("web socket", () => {
       "visits",
     ]);
 
-    // Over HTTP too; a batch of duplicates changes nothing and notifies nobody.
+    // Over HTTP too; without a watch no rows are pushed, and duplicates push nothing.
     await env.send(alice.key, [ev.visit("v1", T0, "https://a.com/")]);
-    expect(await aliceWeb.next()).toMatchObject({ kinds: ["visits", "tabs"] });
+    expect(await aliceWeb.next()).toEqual({ type: "stale", kinds: ["visits", "tabs"] });
     await env.send(alice.key, [ev.sessionStart("s1", T0)]);
     await Bun.sleep(50);
     expect(aliceWeb.messages).toEqual([]);
     expect(bobWeb.messages).toEqual([]);
+  });
+
+  const list = {
+    id: "list-1",
+    q: "site:a.com",
+    tz: "UTC",
+    sort: "time",
+    dir: "desc",
+    group: "none",
+  } as const;
+
+  async function watching(env: TestEnv, watch: Record<string, unknown>) {
+    const alice = await device(env);
+    const web = listen(env)(WEB_LIVE_PATH, webHeaders(env.session(alice.user.id).token));
+    await web.send({ type: "watch", lists: [], visitId: null, tabs: false, ...watch });
+    // The watch and the next HTTP request travel on different connections.
+    await Bun.sleep(50);
+    return { ...alice, web };
+  }
+
+  const visitId = (env: TestEnv, url: string) =>
+    env.db
+      .query<{ id: number }, [string]>(
+        "SELECT v.id FROM visits v JOIN urls u ON u.id = v.url_id WHERE u.url = ?",
+      )
+      .get(url)?.id;
+
+  test("pushes changed rows of a watched list, and drops those it doesn't show", async () => {
+    const env = setup();
+    const { key, web } = await watching(env, { lists: [list] });
+    await env.send(key, [
+      ev.sessionStart("s1", T0),
+      ev.visit("va", T0, "https://a.com/"),
+      ev.visit("vb", T0 + 1, "https://b.com/"),
+    ]);
+    expect(await web.next()).toMatchObject({ type: "stale" });
+    const a = visitId(env, "https://a.com/");
+    expect(await web.next()).toMatchObject({
+      type: "rows",
+      list: "list-1",
+      upserted: [{ id: a, url: "https://a.com/", order: [T0, a] }],
+      dropped: [visitId(env, "https://b.com/")],
+    });
+  });
+
+  test("pushes the ids of deleted visits to every session of the user", async () => {
+    const env = setup();
+    const { key, user, web } = await watching(env, { lists: [list] });
+    await env.send(key, [ev.sessionStart("s1", T0), ev.visit("va", T0, "https://a.com/")]);
+    await web.next();
+    await web.next();
+    const id = visitId(env, "https://a.com/");
+    await env.session(user.id).send("DELETE", "/api/v1/visits", { ids: [id] });
+    expect(await web.next()).toEqual({ type: "stale", kinds: ["visits"] });
+    expect(await web.next()).toEqual({ type: "removed", ids: [id] });
+  });
+
+  test("a purge pushes the ids of every deleted visit", async () => {
+    const env = setup();
+    const { key, user, web } = await watching(env, {});
+    await env.send(key, [ev.sessionStart("s1", T0), ev.visit("va", T0, "https://a.com/")]);
+    await web.next();
+    const id = visitId(env, "https://a.com/");
+    const res = await env.session(user.id).send("POST", "/api/v1/data/purge", { scope: "all" });
+    expect(res.status).toBe(200);
+    expect(await web.next()).toEqual({ type: "stale", kinds: ["visits", "activity"] });
+    expect(await web.next()).toEqual({ type: "removed", ids: [id] });
+  });
+
+  test("pushes the watched visit's detail and the open tabs", async () => {
+    const env = setup();
+    const alice = await device(env);
+    await env.send(alice.key, [ev.sessionStart("s1", T0), ev.visit("va", T0, "https://a.com/")]);
+    const id = visitId(env, "https://a.com/");
+    const web = listen(env)(WEB_LIVE_PATH, webHeaders(env.session(alice.user.id).token));
+    await web.send({ type: "watch", lists: [], visitId: id, tabs: true });
+    await Bun.sleep(50);
+    await env.send(alice.key, [ev.title("va", T0 + 10, "Renamed")]);
+    expect(await web.next()).toMatchObject({ type: "stale" });
+    expect(await web.next()).toMatchObject({
+      type: "visit",
+      detail: { visit: { id, title: "Renamed" } },
+    });
+    expect(await web.next()).toMatchObject({
+      type: "tabs",
+      tabs: { tracked: [{ windows: [{ tabs: [{ visitId: id, title: "Renamed" }] }] }] },
+    });
+  });
+
+  test("a message outside the schema closes the socket", async () => {
+    const env = setup();
+    const { user } = await device(env);
+    const web = listen(env)(WEB_LIVE_PATH, webHeaders(env.session(user.id).token));
+    await web.send({ type: "watch", lists: "everything" });
+    expect((await web.closed).code).toBe(LIVE_CLOSE.badMessage);
   });
 
   test("an ended session is closed instead of notified", async () => {

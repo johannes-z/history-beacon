@@ -204,6 +204,14 @@ const en = {
   "history.remove": "Remove {title} from the browser history",
   "history.removeHint": "Remove from the browser history",
   "history.more": "Show more",
+  "history.viewHistory": "History",
+  "history.viewDevices": "Tabs from other devices",
+  "history.hostPages": { one: "{count} page", other: "{count} pages" },
+  "history.expandHost": "Show the {count} pages from {host}",
+  "history.collapseHost": "Hide the {count} pages from {host}",
+  "history.deviceSynced": "Last synced {time}",
+  "history.devicesEmpty":
+    "No tabs from other devices. Sign in to the browser and turn on sync to see them here.",
 };
 
 const de: CatalogOf<typeof en> = {
@@ -414,6 +422,14 @@ const de: CatalogOf<typeof en> = {
   "history.remove": "{title} aus dem Browserverlauf entfernen",
   "history.removeHint": "Aus dem Browserverlauf entfernen",
   "history.more": "Mehr anzeigen",
+  "history.viewHistory": "Verlauf",
+  "history.viewDevices": "Tabs von anderen Geräten",
+  "history.hostPages": { one: "{count} Seite", other: "{count} Seiten" },
+  "history.expandHost": "Die {count} Seiten von {host} anzeigen",
+  "history.collapseHost": "Die {count} Seiten von {host} ausblenden",
+  "history.deviceSynced": "Zuletzt synchronisiert {time}",
+  "history.devicesEmpty":
+    "Keine Tabs von anderen Geräten. Melde dich im Browser an und aktiviere die Synchronisierung, um sie hier zu sehen.",
 };
 
 export type MessageKey = keyof typeof en;

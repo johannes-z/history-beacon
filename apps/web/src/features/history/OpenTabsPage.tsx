@@ -12,13 +12,12 @@ export const tabsSearch = Type.Object({});
 
 const useStyles = makeStyles({
   page: { display: "grid", gap: tokens.spacingVerticalL, alignContent: "start", minWidth: 0 },
-  // Devices side by side where they fit; minmax(0, …) lets long titles truncate inside a column.
+  // Columns rather than grid rows: devices stack under each other, so a short one leaves no gap beside a tall one.
   devices: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))",
-    gap: `${tokens.spacingVerticalXL} ${tokens.spacingHorizontalXXL}`,
-    alignItems: "start",
-    "& > *": { minWidth: 0 },
+    columnWidth: "360px",
+    columnGap: tokens.spacingHorizontalXXL,
+    "& > *": { breakInside: "avoid", marginBottom: tokens.spacingVerticalXL },
+    "& > :last-child": { marginBottom: 0 },
   },
 });
 
