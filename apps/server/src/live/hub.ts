@@ -52,6 +52,11 @@ export function createLiveHub(now: () => number) {
       }
     },
     sweep,
+    closeAll(code: number, reason: string) {
+      for (const c of connections) c.close(code, reason);
+      connections.clear();
+      stopSweeper();
+    },
   };
 }
 

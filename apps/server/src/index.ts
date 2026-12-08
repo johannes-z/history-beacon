@@ -3,8 +3,22 @@ import { createOidc } from "./auth/oidc.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { scheduleRetention } from "./data/retention.ts";
 import { migrate, openDatabase } from "./db/db.ts";
-import { createLiveHub } from "./live/hub.ts";
+import { createLiveHub, type LiveHub } from "./live/hub.ts";
 import { createLogger } from "./log.ts";
+
+const SHUTDOWN_GRACE_MS = 5_000;
+
+/** Closes live sockets, which clients reconnect, then gives in-flight requests the grace period before cutting them. */
+export async function stopServing(
+  app: ReturnType<typeof createApp>,
+  live: LiveHub,
+  graceMs = SHUTDOWN_GRACE_MS,
+): Promise<void> {
+  // A graceful stop waits for every open socket, and live sockets never end by themselves.
+  live.closeAll(1001, "server_shutdown");
+  await Promise.race([app.stop(), Bun.sleep(graceMs)]);
+  if (app.server) await app.stop(true);
+}
 
 function start() {
   let config;
@@ -47,7 +61,7 @@ function start() {
     stopping = true;
     log.info("shutting down", { signal });
     stopRetention();
-    await app.stop();
+    await stopServing(app, ctx.live);
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     db.close();
     process.exit(0);
