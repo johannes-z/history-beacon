@@ -103,10 +103,10 @@ describe("OIDC login", () => {
     expect(decodeURIComponent(tx)).not.toContain("/history");
   });
 
-  test("fresh=1 asks the IdP to re-authenticate with max_age=0", async () => {
+  test("fresh=1 asks the IdP to re-authenticate with a short, non-zero max_age", async () => {
     const env = oidcEnv();
     const res = await env.request("/api/v1/auth/login?fresh=1");
-    expect(new URL(res.headers.get("location") ?? "").searchParams.get("max_age")).toBe("0");
+    expect(new URL(res.headers.get("location") ?? "").searchParams.get("max_age")).toBe("60");
   });
 
   test("a successful callback creates the user and a fresh OIDC session, then redirects to returnTo", async () => {

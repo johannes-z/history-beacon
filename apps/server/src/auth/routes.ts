@@ -14,6 +14,9 @@ import {
 } from "./sessions.ts";
 import { userBySyncCode } from "./syncCode.ts";
 
+// Not 0: Authelia can never satisfy max_age=0 and rejects every password (authelia/authelia#13827).
+const REAUTH_MAX_AGE_S = 60;
+
 /** Only same-origin relative paths: prevents open redirects. */
 export function safeReturnTo(value: string | undefined): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\"))
@@ -77,7 +80,7 @@ export function authRoutes(ctx: AppContext, oidc: Oidc | null) {
         }
         if (!oidc) throw new Error("OIDC is not configured");
         const fresh = query.fresh === "1";
-        const tx = await oidc.start(returnTo, fresh ? 0 : null, now);
+        const tx = await oidc.start(returnTo, fresh ? REAUTH_MAX_AGE_S : null, now);
         cookie[OIDC_TX_COOKIE]?.set({
           value: tx.cookie,
           httpOnly: true,
