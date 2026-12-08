@@ -1,6 +1,7 @@
 import {
   Body1,
   Button,
+  Caption1,
   Card,
   Dialog,
   DialogActions,
@@ -97,6 +98,18 @@ export const useSettingsStyles = makeStyles({
   blockTitle: { flex: "1 1 0", minWidth: 0, display: "grid" },
   blockIcon: { color: tokens.colorNeutralForeground2, flexShrink: 0 },
   blockBody: { padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalS}`, minWidth: 0 },
+  // Many figures don't fit a table row in a settings card; labelled figures wrap to the width instead.
+  fields: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+    gap: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalL}`,
+    margin: 0,
+  },
+  field: {
+    display: "grid",
+    minWidth: 0,
+    "& dd": { margin: 0, fontVariantNumeric: "tabular-nums" },
+  },
   // A shaded inset inside a card, like the deck's preview and URL test panels.
   panel: {
     display: "grid",
@@ -159,6 +172,34 @@ export function FreshLoginButton(props: { label?: string }) {
     <Button as="a" href={loginUrl({ fresh: true })}>
       {props.label ?? t("fresh.signIn")}
     </Button>
+  );
+}
+
+/** One labelled figure of a `fields` list. */
+export function Figure(props: { label: string; children: ReactNode }) {
+  const styles = useSettingsStyles();
+  return (
+    <div className={styles.field}>
+      <dt>
+        <Caption1 className={styles.muted}>{props.label}</Caption1>
+      </dt>
+      <dd>{props.children}</dd>
+    </div>
+  );
+}
+
+/** Admin pages load only with a recent sign-in; the server refuses their requests otherwise. */
+export function RequireFreshLogin(props: { children: ReactNode }) {
+  const t = useT(settingsMessages);
+  const me = useMe();
+  if (me.data?.freshLogin) return props.children;
+  return (
+    <MessageBar intent="info">
+      <MessageBarBody>{t("fresh.adminHint")}</MessageBarBody>
+      <MessageBarActions>
+        <FreshLoginButton />
+      </MessageBarActions>
+    </MessageBar>
   );
 }
 

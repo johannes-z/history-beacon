@@ -1,5 +1,7 @@
 import { Link, makeStyles, SearchBox, Tab, TabList } from "@fluentui/react-components";
+import { HistoryRegular } from "@fluentui/react-icons/svg/history";
 import { OpenRegular } from "@fluentui/react-icons/svg/open";
+import { PhoneLaptopRegular } from "@fluentui/react-icons/svg/phone-laptop";
 import { useDeferredValue, useState } from "react";
 import { usePage } from "../page.tsx";
 import { PageShell } from "../PageShell.tsx";
@@ -48,8 +50,12 @@ export function LocalHistory(props: { webApp: string | null }) {
         selectedValue={view}
         onTabSelect={(_, d) => setView(d.value === "devices" ? "devices" : "history")}
       >
-        <Tab value="history">{t("history.viewHistory")}</Tab>
-        <Tab value="devices">{t("history.viewDevices")}</Tab>
+        <Tab value="history" icon={<HistoryRegular />}>
+          {t("history.viewHistory")}
+        </Tab>
+        <Tab value="devices" icon={<PhoneLaptopRegular />}>
+          {t("history.viewDevices")}
+        </Tab>
       </TabList>
       {view === "history" ? (
         <BrowserHistory text={text} onFilterHost={setQuery} />

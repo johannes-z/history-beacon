@@ -58,13 +58,18 @@ function EntryRow(props: {
       <Caption1 className={styles.time}>{format.time(entry.time)}</Caption1>
       <img src={faviconUrl(entry.url)} alt="" width={16} height={16} className={list.favicon} />
       <span className={list.text}>
-        <Link href={entry.url} appearance="subtle" className={list.title} title={entry.url}>
+        <Link
+          href={entry.url}
+          appearance="subtle"
+          className={mergeClasses(list.title, list.stretched)}
+          title={entry.url}
+        >
           {entry.title}
         </Link>
         <Link
           as="button"
           appearance="subtle"
-          className={styles.host}
+          className={mergeClasses(styles.host, list.raised)}
           onClick={() => props.onFilterHost(entry.host)}
           title={t("history.filterHost", { host: entry.host })}
         >
@@ -73,6 +78,7 @@ function EntryRow(props: {
       </span>
       <Button
         appearance="subtle"
+        className={list.raised}
         icon={<DismissRegular />}
         aria-label={t("history.remove", { title: entry.title })}
         title={t("history.removeHint")}
@@ -114,6 +120,7 @@ function HostGroupRow(props: {
         </span>
         <Button
           appearance="subtle"
+          className={list.stretched}
           icon={props.expanded ? <ChevronDownRegular /> : <ChevronRightRegular />}
           aria-expanded={props.expanded}
           aria-controls={props.expanded ? listId : undefined}

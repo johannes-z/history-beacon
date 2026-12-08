@@ -5,6 +5,7 @@ import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
 import { publishChanges } from "../live/publish.ts";
 import { getPreferences } from "../users.ts";
+import { systemMetrics } from "./metrics.ts";
 import { purge } from "./purge.ts";
 import { getRetention, previewRetention, setRetention } from "./retention.ts";
 
@@ -205,6 +206,7 @@ export function adminRoutes(ctx: AppContext) {
       },
       { params: t.Object({ id: t.Numeric() }) },
     )
+    .get("/metrics", () => systemMetrics(ctx.db))
     .get("/retention", () => getRetention(ctx.db))
     .put(
       "/retention",

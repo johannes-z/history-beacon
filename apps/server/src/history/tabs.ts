@@ -3,6 +3,11 @@ import type { OpenTabs } from "@hb/shared/visits";
 
 const DEFAULT_SYNC_INTERVAL_MS = 60_000;
 
+/** A tracked device named like synced device `sd` is the same computer, already reporting its tabs live. */
+export const SAME_NAME_TRACKED_DEVICE = `SELECT d.id FROM devices d
+  WHERE d.user_id = sd.user_id AND d.kind = 'tracked'
+    AND d.name = coalesce(sd.display_name, sd.sync_name) COLLATE NOCASE`;
+
 type TabRow = {
   visitId: number;
   windowId: number | null;
@@ -80,8 +85,10 @@ export function openTabs(db: Database, userId: number, now: number): OpenTabs {
 
   const synced = db
     .query<{ id: number; name: string; browser: string; last_modified: number }, [number]>(
-      `SELECT id, coalesce(display_name, sync_name) AS name, browser, last_modified FROM synced_devices
-       WHERE user_id = ? AND linked_device_id IS NULL AND hidden = 0 ORDER BY last_modified DESC`,
+      `SELECT id, coalesce(display_name, sync_name) AS name, browser, last_modified FROM synced_devices sd
+       WHERE user_id = ? AND linked_device_id IS NULL AND hidden = 0
+         AND NOT EXISTS (${SAME_NAME_TRACKED_DEVICE})
+       ORDER BY last_modified DESC`,
     )
     .all(userId)
     .map((d) => {

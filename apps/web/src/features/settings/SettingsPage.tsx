@@ -10,6 +10,7 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { ArrowDownload20Regular } from "@fluentui/react-icons/svg/arrow-download";
+import { Database20Regular } from "@fluentui/react-icons/svg/database";
 import { Laptop20Regular } from "@fluentui/react-icons/svg/laptop";
 import { PaintBrush20Regular } from "@fluentui/react-icons/svg/paint-brush";
 import { People20Regular } from "@fluentui/react-icons/svg/people";
@@ -33,6 +34,7 @@ import { DisplaySection } from "./DisplaySection.tsx";
 import { settingsMessages } from "./messages.ts";
 import { PrivacySection } from "./PrivacySection.tsx";
 import { SessionsSection } from "./SessionsSection.tsx";
+import { SystemSection } from "./SystemSection.tsx";
 import { TOASTER_ID } from "./ui.tsx";
 
 /** Route search params of this page, merged with the global ones (q, range, from, to). */
@@ -48,7 +50,9 @@ const SECTIONS = {
   data: { component: DataSection, icon: ArrowDownload20Regular },
   diagnostics: { component: DiagnosticsSection, icon: Pulse20Regular },
   admin: { component: AdminSection, icon: People20Regular },
+  system: { component: SystemSection, icon: Database20Regular },
 } as const;
+const ADMIN_SECTIONS: readonly SectionKey[] = ["admin", "system"];
 type SectionKey = keyof typeof SECTIONS;
 const SECTION_KEYS = Object.keys(SECTIONS).filter((k): k is SectionKey => k in SECTIONS);
 
@@ -76,7 +80,9 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const me = useMe();
   const requested = useParams({ strict: false }).section ?? "display";
-  const visible = SECTION_KEYS.filter((k) => k !== "admin" || me.data?.user.isAdmin === true);
+  const visible = SECTION_KEYS.filter(
+    (k) => !ADMIN_SECTIONS.includes(k) || me.data?.user.isAdmin === true,
+  );
   const current = visible.find((k) => k === requested);
   const Section = current ? SECTIONS[current].component : null;
   const open = (section: string) =>

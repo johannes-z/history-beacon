@@ -107,7 +107,12 @@ function LinkForm(props: {
   );
 }
 
-function SyncedStatus(props: { linked?: Device; suggested?: Device; hidden: boolean }) {
+function SyncedStatus(props: {
+  linked?: Device;
+  sameName?: Device;
+  suggested?: Device;
+  hidden: boolean;
+}) {
   const t = useT(settingsMessages);
   const styles = useSettingsStyles();
   return (
@@ -115,6 +120,10 @@ function SyncedStatus(props: { linked?: Device; suggested?: Device; hidden: bool
       {props.linked ? (
         <Badge appearance="filled" color="informative">
           {t("synced.status.linked", { device: props.linked.name })}
+        </Badge>
+      ) : props.sameName ? (
+        <Badge appearance="filled" color="informative">
+          {t("synced.status.sameName", { device: props.sameName.name })}
         </Badge>
       ) : props.suggested ? (
         <Badge appearance="tint" color="warning">
@@ -168,7 +177,15 @@ function SyncedDeviceRow(props: { synced: SyncedDevice; devices: Device[]; narro
   const browser = t(`browser.${browserOf(synced.browser)}`);
   const tabs = t("synced.tabs", { count: synced.tabCount });
   const lastSynced = format.dateTime(synced.lastModified);
-  const status = <SyncedStatus linked={linked} suggested={suggested} hidden={synced.hidden} />;
+  const sameName = tracked.find((d) => d.id === synced.sameNameDeviceId);
+  const status = (
+    <SyncedStatus
+      linked={linked}
+      sameName={sameName}
+      suggested={suggested}
+      hidden={synced.hidden}
+    />
+  );
   const link = suggested ? (
     <Button appearance="subtle" onClick={() => update.mutate({ linkedDeviceId: suggested.id })}>
       {t("synced.link")}

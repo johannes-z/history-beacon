@@ -218,6 +218,19 @@ describe("createFormatter", () => {
     expect(de.duration(4_320_000)).toBe("1 Std. 12 Min.");
   });
 
+  test("byte sizes pick a decimal unit and follow the number format", () => {
+    const en = createFormatter({ ...utc, regionFormat: "en-US" }, "en", []);
+    expect([0, 999, 1000, 1_540_000, 2_000_000_000].map(en.bytes)).toEqual([
+      "0 byte",
+      "999 byte",
+      "1 kB",
+      "1.5 MB",
+      "2 GB",
+    ]);
+    const de = createFormatter({ ...utc, regionFormat: "de-DE" }, "de", []);
+    expect(de.bytes(1_540_000)).toBe("1,5 MB");
+  });
+
   test("percentages are rounded to whole numbers", () => {
     expect(createFormatter({ ...utc, regionFormat: "en-US" }, "en", []).percent(0.126)).toBe("13%");
   });

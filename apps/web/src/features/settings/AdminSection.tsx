@@ -24,6 +24,7 @@ import {
   ConfirmDialog,
   ErrorBar,
   QueryView,
+  RequireFreshLogin,
   SettingsCard,
   useAction,
   useSettingsStyles,
@@ -43,10 +44,12 @@ function displayName(u: User) {
 export function AdminSection() {
   const styles = useSettingsStyles();
   return (
-    <div className={styles.stack}>
-      <UsersCard />
-      <RetentionCard />
-    </div>
+    <RequireFreshLogin>
+      <div className={styles.stack}>
+        <UsersCard />
+        <RetentionCard />
+      </div>
+    </RequireFreshLogin>
   );
 }
 

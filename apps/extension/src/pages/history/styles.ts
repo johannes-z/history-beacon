@@ -15,7 +15,8 @@ export const useListStyles = makeStyles({
     columnGap: tokens.spacingHorizontalS,
     position: "sticky",
     top: 0,
-    zIndex: 1,
+    // Above the rows' raised controls scrolling under it.
+    zIndex: 2,
     margin: 0,
     padding: `${tokens.spacingVerticalMNudge} ${tokens.spacingHorizontalL}`,
     backgroundColor: tokens.colorNeutralBackground2,
@@ -31,6 +32,7 @@ export const useListStyles = makeStyles({
     },
   },
   item: {
+    position: "relative",
     display: "grid",
     gridTemplateColumns: "4.5em 20px minmax(0, 1fr) auto",
     alignItems: "center",
@@ -38,6 +40,12 @@ export const useListStyles = makeStyles({
     padding: `${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalS} ${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalL}`,
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
+  // The row's main control covers the whole (positioned) row, so a click anywhere on it acts as one on the control.
+  stretched: {
+    "::after": { content: '""', position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  },
+  // Other controls of the row stay clickable above the stretched one.
+  raised: { position: "relative", zIndex: 1 },
   favicon: { justifySelf: "center" },
   text: {
     minWidth: 0,

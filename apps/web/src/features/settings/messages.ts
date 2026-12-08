@@ -12,6 +12,7 @@ const en = {
   "section.data": "Export and delete data",
   "section.diagnostics": "Ingest diagnostics",
   "section.admin": "Administration",
+  "section.system": "System",
   "section.unknown": "This settings page doesn't exist.",
   saved: "Saved",
   "field.name": "Name",
@@ -23,6 +24,7 @@ const en = {
   "action.rename": "Rename",
   "action.more": "More actions",
   "fresh.signIn": "Sign in again",
+  "fresh.adminHint": "Administration needs a recent sign-in with your account.",
   "error.generic": "Something went wrong ({code}).",
   "state.unavailable": "Not available right now.",
   "error.fresh_login_required": "This action needs a recent sign-in with your account.",
@@ -196,7 +198,7 @@ const en = {
   "sessions.signedOut": { one: "Session signed out", other: "{count} sessions signed out" },
 
   "synced.description":
-    "Devices reported by a browser's sync, such as phones. Link one to a device that runs the extension to hide its duplicate tabs, or hide it.",
+    "Devices reported by a browser's sync, such as phones. One named like a device that runs the extension is that device, so its duplicate tabs are hidden; link or hide the others yourself.",
   "synced.empty":
     "No synced devices yet. Browsers with the extension report the other devices their browser account syncs, such as phones, on their own.",
   "synced.syncName": "Sync name: {name}",
@@ -208,6 +210,7 @@ const en = {
   "synced.lastSynced": "Last synced",
   "synced.status.shown": "Shown in open tabs",
   "synced.status.linked": "Linked to {device}",
+  "synced.status.sameName": "Same name as {device}: tabs hidden",
   "synced.status.suggested": "Its open tabs match {device}",
   "synced.linkTo": "Link to device…",
   "synced.link.title": "Link {name} to a device",
@@ -402,6 +405,20 @@ const en = {
   "admin.enabled": "{name} enabled",
   "admin.deleted": "{name} deleted",
 
+  "system.database.title": "Database",
+  "system.database.description": "The server's SQLite database, for all accounts together.",
+  "system.size": "Database size",
+  "system.free": "Unused space",
+  "system.wal": "Write-ahead log",
+  "system.schema": "Schema version",
+  "system.sqlite": "SQLite",
+  "system.bun": "Bun",
+  "system.uptime": "Server uptime",
+  "system.tables.title": "Tables",
+  "system.tables.description": "Rows per table, for all accounts together.",
+  "system.table": "Table",
+  "system.rows": "Rows",
+
   "retention.title": "History retention",
   "retention.description":
     "How long the server keeps history, for every user. Users can choose a shorter period for their own history under Privacy.",
@@ -443,6 +460,7 @@ const de: CatalogOf<typeof en> = {
   "section.data": "Daten exportieren und löschen",
   "section.diagnostics": "Empfangsdiagnose",
   "section.admin": "Verwaltung",
+  "section.system": "System",
   "section.unknown": "Diese Einstellungsseite gibt es nicht.",
   saved: "Gespeichert",
   "field.name": "Name",
@@ -454,6 +472,7 @@ const de: CatalogOf<typeof en> = {
   "action.rename": "Umbenennen",
   "action.more": "Weitere Aktionen",
   "fresh.signIn": "Erneut anmelden",
+  "fresh.adminHint": "Die Verwaltung erfordert eine aktuelle Anmeldung mit deinem Konto.",
   "error.generic": "Etwas ist schiefgelaufen ({code}).",
   "state.unavailable": "Derzeit nicht verfügbar.",
   "error.fresh_login_required": "Diese Aktion erfordert eine aktuelle Anmeldung mit deinem Konto.",
@@ -630,7 +649,7 @@ const de: CatalogOf<typeof en> = {
   "sessions.signedOut": { one: "Sitzung abgemeldet", other: "{count} Sitzungen abgemeldet" },
 
   "synced.description":
-    "Geräte, die die Synchronisierung eines Browsers meldet, etwa Handys. Verknüpfe eines mit einem Gerät, auf dem die Erweiterung läuft, um doppelte Tabs auszublenden, oder blende es aus.",
+    "Geräte, die die Synchronisierung eines Browsers meldet, etwa Handys. Eines, das wie ein Gerät mit der Erweiterung heißt, ist dieses Gerät, daher werden seine doppelten Tabs ausgeblendet; die anderen verknüpfst oder blendest du selbst aus.",
   "synced.empty":
     "Noch keine synchronisierten Geräte. Browser mit der Erweiterung melden die anderen Geräte, die ihr Browserkonto synchronisiert, etwa Handys, von selbst.",
   "synced.syncName": "Sync-Name: {name}",
@@ -642,6 +661,7 @@ const de: CatalogOf<typeof en> = {
   "synced.lastSynced": "Zuletzt synchronisiert",
   "synced.status.shown": "In offenen Tabs angezeigt",
   "synced.status.linked": "Verknüpft mit {device}",
+  "synced.status.sameName": "Gleicher Name wie {device}: Tabs ausgeblendet",
   "synced.status.suggested": "Offene Tabs stimmen mit {device} überein",
   "synced.linkTo": "Mit Gerät verknüpfen …",
   "synced.link.title": "{name} mit einem Gerät verknüpfen",
@@ -841,6 +861,20 @@ const de: CatalogOf<typeof en> = {
   "admin.disabled": "{name} deaktiviert",
   "admin.enabled": "{name} aktiviert",
   "admin.deleted": "{name} gelöscht",
+
+  "system.database.title": "Datenbank",
+  "system.database.description": "Die SQLite-Datenbank des Servers, für alle Konten zusammen.",
+  "system.size": "Datenbankgröße",
+  "system.free": "Ungenutzter Platz",
+  "system.wal": "Write-Ahead-Log",
+  "system.schema": "Schemaversion",
+  "system.sqlite": "SQLite",
+  "system.bun": "Bun",
+  "system.uptime": "Laufzeit des Servers",
+  "system.tables.title": "Tabellen",
+  "system.tables.description": "Zeilen pro Tabelle, für alle Konten zusammen.",
+  "system.table": "Tabelle",
+  "system.rows": "Zeilen",
 
   "retention.title": "Aufbewahrung des Verlaufs",
   "retention.description":

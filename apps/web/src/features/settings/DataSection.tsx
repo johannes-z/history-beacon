@@ -1,6 +1,5 @@
 import {
   Button,
-  Caption1,
   Field,
   Input,
   makeStyles,
@@ -24,6 +23,7 @@ import { settingsMessages } from "./messages.ts";
 import {
   ConfirmDialog,
   ErrorBar,
+  Figure,
   FreshLoginButton,
   QueryView,
   SettingsCard,
@@ -194,19 +194,6 @@ const DIAGNOSTIC_FIELDS = [
 
 const useDiagnosticsStyles = makeStyles({
   profiles: { display: "grid", gap: tokens.spacingVerticalM },
-  // Ten figures don't fit a table row in a settings card; labelled figures wrap to the width instead.
-  fields: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
-    gap: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalL}`,
-    margin: 0,
-  },
-  field: {
-    display: "grid",
-    minWidth: 0,
-    "& dd": { margin: 0, fontVariantNumeric: "tabular-nums" },
-  },
-  label: { color: tokens.colorNeutralForeground3 },
   error: { marginTop: tokens.spacingVerticalS },
 });
 
@@ -222,12 +209,9 @@ export function DiagnosticsSection() {
   const time = (ms: number | null) => (ms === null ? "—" : format.dateTime(ms));
   const count = (n: number | null) => format.number(n ?? 0);
   const field = (label: string, value: ReactNode, key = label) => (
-    <div key={key} className={own.field}>
-      <dt>
-        <Caption1 className={own.label}>{label}</Caption1>
-      </dt>
-      <dd>{value}</dd>
-    </div>
+    <Figure key={key} label={label}>
+      {value}
+    </Figure>
   );
   return (
     <SettingsCard
@@ -241,7 +225,7 @@ export function DiagnosticsSection() {
             <div className={styles.blockHeader}>
               <SkeletonLines lines={1} />
             </div>
-            <dl className={mergeClasses(own.fields, styles.blockBody)}>
+            <dl className={mergeClasses(styles.fields, styles.blockBody)}>
               {DIAGNOSTIC_FIELDS.map((key) =>
                 field(
                   t(key),
@@ -273,7 +257,7 @@ export function DiagnosticsSection() {
                     </Text>
                   </div>
                   <div className={styles.blockBody}>
-                    <dl className={own.fields}>
+                    <dl className={styles.fields}>
                       {field(t("data.diagnostics.lastSeen"), time(p.lastSeenAt))}
                       {field(t("data.diagnostics.lastBatch"), time(p.lastBatchAt))}
                       {field(t("data.diagnostics.batches"), count(p.batches))}
@@ -289,7 +273,7 @@ export function DiagnosticsSection() {
                       )}
                     </dl>
                     {p.lastError !== null && (
-                      <dl className={mergeClasses(own.fields, own.error)}>
+                      <dl className={mergeClasses(styles.fields, own.error)}>
                         {field(
                           t("data.diagnostics.lastError"),
                           <span className={styles.mono}>{p.lastError}</span>,

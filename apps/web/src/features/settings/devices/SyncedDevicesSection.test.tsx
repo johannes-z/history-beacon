@@ -24,6 +24,7 @@ function synced(patch: Partial<SyncedDevice>): SyncedDevice {
     hidden: false,
     tabCount: 3,
     suggestedDeviceId: null,
+    sameNameDeviceId: null,
     ...patch,
   };
 }
@@ -35,6 +36,7 @@ const data: DevicesData = {
     synced({ id: 2, syncName: "DESKTOP-7Q2K", suggestedDeviceId: 2, tabCount: 1 }),
     synced({ id: 3, syncName: "LAPTOP-1", displayName: "Old laptop", linkedDeviceId: 1 }),
     synced({ id: 4, syncName: "iPad", hidden: true }),
+    synced({ id: 5, syncName: "HOME PC", sameNameDeviceId: 2, suggestedDeviceId: 2 }),
   ],
 };
 
@@ -92,6 +94,7 @@ describe("SyncedDevicesSection", () => {
         "Linked to Work laptop",
       ],
       ["iPad", "Chrome3 open tabs", "Dec 7, 2026 09:30 AM", "Hidden"],
+      ["HOME PC", "Chrome3 open tabs", "Dec 7, 2026 09:30 AM", "Same name as Home PC: tabs hidden"],
     ]);
   });
 

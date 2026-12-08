@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 import { setSyncCode, showSyncCode } from "../auth/syncCode.ts";
 import type { AppContext } from "../context.ts";
+import { SAME_NAME_TRACKED_DEVICE } from "../history/tabs.ts";
 import { sessionGuard } from "../http.ts";
 import { pruneOrphans } from "../ingest/pages.ts";
 import { publishChanges } from "../live/publish.ts";
@@ -83,13 +84,14 @@ export function deviceRoutes(ctx: AppContext) {
               browser: string;
               lastModified: number;
               linkedDeviceId: number | null;
+              sameNameDeviceId: number | null;
               hidden: number;
               tabCount: number;
             },
             [number]
           >(
             `SELECT id, sync_name AS syncName, display_name AS displayName, browser, last_modified AS lastModified,
-               linked_device_id AS linkedDeviceId, hidden,
+               linked_device_id AS linkedDeviceId, (${SAME_NAME_TRACKED_DEVICE} LIMIT 1) AS sameNameDeviceId, hidden,
                (SELECT count(*) FROM synced_tabs WHERE synced_device_id = sd.id) AS tabCount
              FROM synced_devices sd WHERE user_id = ? ORDER BY last_modified DESC`,
           )

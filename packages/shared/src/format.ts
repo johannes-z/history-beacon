@@ -40,8 +40,12 @@ export type Formatter = {
   dateTime: (ms: number) => string;
   number: (n: number) => string;
   percent: (ratio: number) => string;
+  /** Decimal units (1 kB = 1000 B), as Intl's unit names mean them. */
+  bytes: (n: number) => string;
   duration: (ms: number | null) => string;
 };
+
+const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
 
 export function resolveLocale(
   prefs: DisplayPreferences,
@@ -120,6 +124,16 @@ export function createFormatter(
     maximumFractionDigits: 0,
     ...grouping,
   });
+  const byteFmts = BYTE_UNITS.map(
+    (unit) =>
+      new Intl.NumberFormat(locale, {
+        style: "unit",
+        unit,
+        unitDisplay: "short",
+        maximumFractionDigits: unit === "byte" ? 0 : 1,
+        ...grouping,
+      }),
+  );
   const formatNumber = (fmt: Intl.NumberFormat, n: number) =>
     separators
       ? fmt
@@ -144,6 +158,11 @@ export function createFormatter(
     dateTime: (ms) => `${date(ms)} ${timeFmt.format(ms)}`,
     number: (n) => formatNumber(numberFmt, n),
     percent: (r) => formatNumber(percentFmt, r),
+    bytes: (n) => {
+      const exp = Math.min(BYTE_UNITS.length - 1, n < 1000 ? 0 : Math.floor(Math.log10(n) / 3));
+      const fmt = byteFmts[exp] ?? numberFmt;
+      return formatNumber(fmt, n / 1000 ** exp);
+    },
     duration: (ms) => formatDuration(ms, language),
   };
 }

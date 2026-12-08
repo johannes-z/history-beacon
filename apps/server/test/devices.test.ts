@@ -30,6 +30,7 @@ type Devices = {
     hidden: boolean;
     tabCount: number;
     suggestedDeviceId: number | null;
+    sameNameDeviceId: number | null;
   }[];
 };
 
@@ -371,6 +372,35 @@ describe("synced devices", () => {
     expect((await s.send("PUT", `/api/v1/synced-devices/${pixel}`, { hidden: "yes" })).status).toBe(
       422,
     );
+  });
+
+  test("a synced device named like a tracked device is hidden from the open-tabs panel", async () => {
+    const { s, list } = await withSynced();
+    const tracked = list.devices[0]?.id ?? -1;
+    const panelNames = async () =>
+      (
+        (await (await s.get("/api/v1/tabs/open")).json()) as { synced: { name: string }[] }
+      ).synced.map((d) => d.name);
+    const sameName = async () =>
+      (await devices(s)).syncedDevices.map((d) => [d.syncName, d.sameNameDeviceId]);
+
+    expect((await s.send("PUT", `/api/v1/devices/${tracked}`, { name: "desktop-1" })).status).toBe(
+      200,
+    );
+    expect(await panelNames()).toEqual(["Pixel 9"]);
+    expect(await sameName()).toEqual([
+      ["Pixel 9", null],
+      ["DESKTOP-1", tracked],
+    ]);
+
+    // A name override on the synced device sets the two apart again.
+    const desktop = (await devices(s)).syncedDevices.find((d) => d.syncName === "DESKTOP-1")?.id;
+    await s.send("PUT", `/api/v1/synced-devices/${desktop}`, { displayName: "Old desktop" });
+    expect(await panelNames()).toEqual(["Pixel 9", "Old desktop"]);
+    expect(await sameName()).toEqual([
+      ["Pixel 9", null],
+      ["DESKTOP-1", null],
+    ]);
   });
 
   test("a synced device linked to a removed device shows up again", async () => {

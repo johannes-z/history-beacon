@@ -23,14 +23,17 @@ file and serves a web app to search, browse and analyse it across all your brows
 - **Privacy first**: incognito is never recorded; tracking parameters, tokens and login, password
   and payment pages are stripped or dropped in the browser before anything is sent; exclusion rules
   can be set per browser and on the server. Admins choose how long the server keeps history
-  (forever by default, down to 30 days); each user can choose a shorter period for their own.- **History**: full-text search with a filter syntax (`site:github.com`, `-host:docs.github.com`,
+  (forever by default, down to 30 days); each user can choose a shorter period for their own.
+  Admins also see the database size and the rows of every table in Settings → System.
+- **History**: full-text search with a filter syntax (`site:github.com`, `-host:docs.github.com`,
   `duration:>5m`, `device:laptop`, `after:2026-01-01`, `weekday:mon hour:14` …), grouping, column
   choice, bulk delete and CSV/JSON export.
 - **Dashboard, timeline, domains and sessions**: time per day, top sites and pages, a weekday × hour
   heatmap whose cells open the matching history, device and category breakdowns, a per-day timeline
   of activity, and browsing sessions.
 - **Open tabs**: the tabs open on every device, phones included via Chrome Sync, on their own page
-  or beside the history list.
+  or beside the history list. A computer that runs the extension isn't listed a second time through
+  Chrome Sync when both carry the same name.
 - **Several browsers and devices**: join each browser with a sync code; browsers on one computer
   are grouped as one device. Phones and other devices synced to the browser account are reported
   too (stored once, however many browsers report them), and their open tabs are shown.

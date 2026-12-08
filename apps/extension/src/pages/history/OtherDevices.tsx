@@ -21,6 +21,7 @@ type Device = { name: string; syncedAt: number; tabs: Tab[] };
 
 const useStyles = makeStyles({
   tab: {
+    position: "relative",
     display: "grid",
     gridTemplateColumns: "20px minmax(0, 1fr)",
     alignItems: "center",
@@ -111,7 +112,12 @@ export function OtherDevices(props: { text: string }) {
           <li key={j} className={mergeClasses(list.row, styles.tab)}>
             <img src={faviconUrl(tab.url)} alt="" width={16} height={16} className={list.favicon} />
             <span className={list.text}>
-              <Link href={tab.url} appearance="subtle" className={list.title} title={tab.url}>
+              <Link
+                href={tab.url}
+                appearance="subtle"
+                className={mergeClasses(list.title, list.stretched)}
+                title={tab.url}
+              >
                 {tab.title}
               </Link>
               <Caption1 className={list.muted}>{tab.host}</Caption1>

@@ -224,6 +224,15 @@ test("the history page lists, filters and removes the browser's own history", as
   // The test browser has no synced devices.
   await page.getByRole("tab", { name: "Tabs from other devices" }).click();
   await page.getByText(/^No tabs from other devices\./).waitFor();
+
+  // A click anywhere on a row opens its page, not only one on the title.
+  await page.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("searchbox").fill("one");
+  await page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Page /one" }) })
+    .click({ position: { x: 8, y: 8 } });
+  await page.waitForURL(`${SITE}/one`);
 });
 
 test("hosts without an icon on the server get the one the browser has cached", async () => {

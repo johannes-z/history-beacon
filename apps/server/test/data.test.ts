@@ -321,6 +321,25 @@ describe("admin", () => {
     ).toEqual({ c: 0 });
   });
 
+  test("metrics report the database size and row counts of every table", async () => {
+    const { env, s, adminSession } = await withAdmin();
+    expect((await s.get("/api/v1/admin/metrics")).status).toBe(403);
+    const metrics = (await (await adminSession.get("/api/v1/admin/metrics")).json()) as {
+      database: { sizeBytes: number; freeBytes: number; schemaVersion: number };
+      runtime: { bunVersion: string };
+      tables: { name: string; rows: number }[];
+    };
+    expect(metrics.database.sizeBytes).toBeGreaterThan(0);
+    expect(metrics.database.schemaVersion).toBe(5);
+    expect(metrics.runtime.bunVersion).toBe(Bun.version);
+    const rows = Object.fromEntries(metrics.tables.map((t) => [t.name, t.rows]));
+    const visits = env.db.query<{ c: number }, []>("SELECT count(*) AS c FROM visits").get()?.c;
+    expect(rows.visits).toBe(visits ?? -1);
+    expect(rows.users).toBe(3);
+    // FTS index tables mirror pages; they aren't listed separately.
+    expect(metrics.tables.some((t) => t.name.startsWith("pages_fts"))).toBe(false);
+  });
+
   test("admins can't read other users' history", async () => {
     const { adminSession } = await withAdmin();
     const visits = (await (await adminSession.get("/api/v1/visits")).json()) as {
