@@ -1,0 +1,68 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Logger } from "../log.ts";
+import init from "./migrations/0001_init.sql" with { type: "text" };
+import hostIcons from "./migrations/0002_host_icons.sql" with { type: "text" };
+import serverSettings from "./migrations/0003_server_settings.sql" with { type: "text" };
+import syncedVisitKey from "./migrations/0004_synced_visit_key.sql" with { type: "text" };
+
+type Migration = { version: number; name: string; sql: string };
+
+export const MIGRATIONS: Migration[] = [
+  { version: 1, name: "init", sql: init },
+  { version: 2, name: "host_icons", sql: hostIcons },
+  { version: 3, name: "server_settings", sql: serverSettings },
+  { version: 4, name: "synced_visit_key", sql: syncedVisitKey },
+];
+
+export function openDatabase(path: string): Database {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path, { create: true, strict: true });
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA synchronous = NORMAL");
+  db.run("PRAGMA foreign_keys = ON");
+  db.run("PRAGMA busy_timeout = 5000");
+  return db;
+}
+
+export function currentVersion(db: Database): number {
+  db.run(
+    "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)",
+  );
+  const row = db
+    .query<{ v: number | null }, []>("SELECT max(version) AS v FROM schema_migrations")
+    .get();
+  return row?.v ?? 0;
+}
+
+export function isMigrated(db: Database, migrations = MIGRATIONS): boolean {
+  return currentVersion(db) === Math.max(...migrations.map((m) => m.version));
+}
+
+/** Applies pending migrations, each in its own transaction, after a VACUUM INTO backup of a non-empty database. */
+export function migrate(
+  db: Database,
+  opts: { backupPath: string | null; log: Logger; migrations?: Migration[] },
+): void {
+  const migrations = opts.migrations ?? MIGRATIONS;
+  const from = currentVersion(db);
+  const pending = migrations.filter((m) => m.version > from).sort((a, b) => a.version - b.version);
+  if (pending.length === 0) return;
+  if (from > 0 && opts.backupPath) {
+    const target = `${opts.backupPath}.pre-v${pending[0]?.version}-${Date.now()}.bak`;
+    db.query("VACUUM INTO ?").run(target);
+    opts.log.info("pre-migration backup written", { target });
+  }
+  for (const m of pending) {
+    db.transaction(() => {
+      db.run(m.sql);
+      db.query("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
+        m.version,
+        m.name,
+        Date.now(),
+      );
+    })();
+    opts.log.info("migration applied", { version: m.version, name: m.name });
+  }
+}

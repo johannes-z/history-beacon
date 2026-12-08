@@ -1,0 +1,22 @@
+[install]
+linker = "isolated"
+
+[fmt]
+printWidth = 100
+
+[lint]
+typeAware = false
+
+[lint.rules]
+"eqeqeq" = ["error", "smart"]
+"no-console" = "error"
+# The barrel holds every icon; Vite pre-bundles a dependency entry with all its exports in dev.
+"no-restricted-imports" = [
+  "error",
+  { paths = [
+    { name = "@fluentui/react-icons", allowTypeImports = true, message = "Import icons from @fluentui/react-icons/svg/<icon> and helpers from @fluentui/react-icons/utils." },
+  ] },
+]
+
+[test]
+root = "."

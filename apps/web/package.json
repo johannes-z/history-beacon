@@ -1,0 +1,36 @@
+{
+  "name": "@hb/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build ./index.html --outdir ../../dist/web --public-path=/ --minify --define process.env.NODE_ENV='\"production\"' --sourcemap=linked",
+    "test:e2e": "bun test ./e2e/visual.e2e.ts --timeout 180000"
+  },
+  "dependencies": {
+    "@elysiajs/eden": "^1.4.9",
+    "@fluentui/react-charts": "^9.3.30",
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-icons": "^2.0.347",
+    "@hb/shared": "workspace:*",
+    "@hb/server": "workspace:*",
+    "@sinclair/typebox": "^0.34.52",
+    "@tanstack/react-query": "^5.108.0",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-table": "^9.3.0",
+    "@tanstack/react-virtual": "^3.14.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "uqr": "^0.1.3"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
+    "playwright": "^1.65.0",
+    "vite": "^8.4.1"
+  }
+}

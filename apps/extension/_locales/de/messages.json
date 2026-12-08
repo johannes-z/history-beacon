@@ -1,0 +1,6 @@
+{
+  "extName": { "message": "History Beacon" },
+  "extDescription": {
+    "message": "Zeichnet deinen Browserverlauf und deine Aktivitätszeit auf und sendet sie an deinen eigenen Server."
+  }
+}

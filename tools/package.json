@@ -1,0 +1,15 @@
+{
+  "name": "@hb/tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "bun generate.ts"
+  },
+  "dependencies": {
+    "@hb/shared": "workspace:*",
+    "@sinclair/typebox": "^0.34.52"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0"
+  }
+}

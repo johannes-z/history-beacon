@@ -1,0 +1,25 @@
+{
+  "name": "history-beacon",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools"
+  ],
+  "scripts": {
+    "dev": "bun tools/dev-setup.ts && bun --env-file=apps/server/.env.local tools/dev.ts",
+    "build": "bun run build:web && bun run build:server",
+    "build:web": "bun run --filter @hb/web build",
+    "build:server": "bun run --filter @hb/server build",
+    "build:extension": "bun run --filter @hb/extension build",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/web && tsc -p apps/extension && tsc -p tools",
+    "test": "bun test",
+    "test:e2e": "bun run --filter @hb/extension test:e2e && bun run --filter @hb/web test:e2e",
+    "check": "bun fmt --check && bun lint && bun run typecheck && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^7.0.2"
+  }
+}

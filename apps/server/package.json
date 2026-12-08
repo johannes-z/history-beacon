@@ -1,0 +1,17 @@
+{
+  "name": "@hb/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/index.ts",
+    "build": "bun build src/index.ts src/cli.ts --target bun --outdir ../../dist/server",
+    "cli": "bun src/cli.ts"
+  },
+  "dependencies": {
+    "@elysiajs/openapi": "^1.4.17",
+    "@hb/shared": "workspace:*",
+    "@sinclair/typebox": "^0.34.52",
+    "elysia": "^1.4.32",
+    "openid-client": "^6.9.1"
+  }
+}

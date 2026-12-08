@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["chrome", "bun"] },
+  "include": ["src", "e2e", "build.ts", "icons.ts"]
+}

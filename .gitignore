@@ -1,0 +1,11 @@
+node_modules/
+dist/
+/data/
+*.db
+*.db-wal
+*.db-shm
+.env
+apps/extension/dist/
+apps/extension/*.zip
+test-results/
+apps/extension/dist-e2e/

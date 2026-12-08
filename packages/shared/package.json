@@ -1,0 +1,20 @@
+{
+  "name": "@hb/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./theme": "./src/theme.tsx",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.52",
+    "tldts": "^7.0.0"
+  },
+  "peerDependencies": {
+    "@fluentui/react-components": "^9.75.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0"
+  }
+}

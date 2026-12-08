@@ -1,0 +1,6 @@
+{
+  "extName": { "message": "History Beacon" },
+  "extDescription": {
+    "message": "Records your browsing history and activity time and sends it to your own self-hosted server."
+  }
+}

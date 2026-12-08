@@ -1,0 +1,24 @@
+{
+  "name": "@hb/extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "test:e2e": "bun test ./e2e/extension.e2e.ts ./e2e/visual.e2e.ts --timeout 180000"
+  },
+  "dependencies": {
+    "@fluentui/react-components": "^9.75.3",
+    "@fluentui/react-icons": "^2.0.347",
+    "@hb/shared": "workspace:*",
+    "@sinclair/typebox": "^0.34.52",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "fake-indexeddb": "^6.2.9",
+    "playwright": "^1.65.0"
+  }
+}
