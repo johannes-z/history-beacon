@@ -54,7 +54,7 @@ function likePrefix(value: string) {
 
 const MIN_TRIGRAM = 3;
 // Chrome's first release: no history is older, so an all-time search needs no offsets before it.
-// shortcut: an all-time weekday:/hour: search samples offsets back to 2008 (~50 ms per query), cache segments per zone once that shows in request timings
+// shortcut: an all-time weekday:/hour: search samples offsets back to 2008 (~15 ms per query), cache segments per zone once that shows in request timings
 const CHROME_RELEASE = Date.UTC(2008, 8, 2);
 
 /** The visit's start in the user's zone, from the same offset segments the heatmap buckets by. */
@@ -242,7 +242,7 @@ export const GROUP_EXPR: Record<Exclude<GroupKey, "none" | "date">, string> = {
 
 export type OrderCol = { expr: string; dir: "asc" | "desc" };
 
-/** Keyset predicate for an ORDER BY with mixed directions: (a > ?) OR (a = ? AND (b < ? OR ...)). */
+/** Keyset predicate for an ORDER BY with mixed directions: a >= ? AND (a > ? OR (a = ? AND (b < ? OR ...))). */
 export function keysetAfter(cols: OrderCol[], values: SqlParam[]): Where {
   const build = (i: number): Where => {
     const col = cols[i];
@@ -256,5 +256,12 @@ export function keysetAfter(cols: OrderCol[], values: SqlParam[]): Where {
       params: [value, value, ...rest.params],
     };
   };
-  return build(0);
+  const rest = build(0);
+  const first = cols[0];
+  if (!first || cols.length === 1) return rest;
+  // Redundant, but unlike the OR it bounds the index range: deep pages seek instead of scanning from the top.
+  return {
+    sql: `${first.expr} ${first.dir === "desc" ? "<=" : ">="} ? AND ${rest.sql}`,
+    params: [values[0] ?? null, ...rest.params],
+  };
 }

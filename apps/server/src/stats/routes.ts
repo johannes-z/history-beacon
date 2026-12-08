@@ -32,16 +32,32 @@ function countWhere(f: VisitFilter, r: Range): Where {
   return visitWhere({ ...f, from: r.from, to: r.to });
 }
 
-/** Intervals in range; with a search query only intervals of matching visits (incl. observed) count. */
-function intervalWhere(f: VisitFilter, r: Range): Where {
-  const base = "ai.user_id = ? AND ai.started_at < ? AND ai.ended_at > ?";
-  if (!f.q) return { sql: base, params: [f.userId, r.to, r.from] };
+/** The user's intervals within `bounds`; with a search query only those of matching visits (incl. observed). */
+function intervalsMatching(f: VisitFilter, bounds: Where): Where {
+  const base = `ai.user_id = ? AND ${bounds.sql}`;
+  const params = [f.userId, ...bounds.params];
+  if (!f.q) return { sql: base, params };
   const v = visitWhere({ ...f, from: null, to: null }, { includeObserved: true });
+  // Checked per interval in range: listing the matching visits first would read all of them, whatever the range.
   return {
-    sql: `${base} AND ai.visit_id IN (SELECT v.id FROM visits v WHERE ${v.sql})`,
-    params: [f.userId, r.to, r.from, ...v.params],
+    sql: `${base} AND EXISTS (SELECT 1 FROM visits v WHERE v.id = ai.visit_id AND ${v.sql})`,
+    params: [...params, ...v.params],
   };
 }
+
+/** Intervals overlapping the range; ingest rejects longer ones than `maxIntervalMs`, which bounds the index range from below. */
+function intervalWhere(f: VisitFilter, r: Range, maxIntervalMs: number): Where {
+  return intervalsMatching(f, {
+    sql: "ai.started_at < ? AND ai.started_at > ? AND ai.ended_at > ?",
+    params: [r.to, r.from - maxIntervalMs, r.from],
+  });
+}
+
+// Materialized: read through json_each, the JSON would be parsed again for every row joined to it.
+const BUCKETS =
+  "b AS MATERIALIZED (SELECT value ->> 0 AS key, value ->> 1 AS start, value ->> 2 AS end FROM json_each(?))";
+const SEGMENTS =
+  "s AS MATERIALIZED (SELECT value ->> 0 AS start, value ->> 1 AS end, value ->> 2 AS offset FROM json_each(?))";
 
 /** Clips intervals to the range so a long interval crossing the edge is counted only inside it. */
 const clipped = (from: number, to: number) =>
@@ -53,30 +69,45 @@ function one<T>(db: Database, sql: string, params: SqlParam[]): T {
   return row;
 }
 
-/** Activity sessions: active/idle intervals clustered by a gap threshold (window functions). */
-function activitySessions(db: Database, f: VisitFilter, r: Range, gapMs: number, limit: number) {
-  const iw = intervalWhere(f, r);
-  return db
-    .query<
-      { start: number; end: number; foregroundMs: number; activeMs: number; profiles: string },
-      SqlParam[]
-    >(
-      `WITH iv AS (
-         SELECT ai.started_at AS s, ai.ended_at AS e, ai.state, ai.profile_id FROM activity_intervals ai
-         WHERE ${iw.sql} AND ai.state IN ('active', 'idle')),
-       marked AS (
-         SELECT *, CASE WHEN s - max(e) OVER (ORDER BY s ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) > ? THEN 1 ELSE 0 END AS brk
-         FROM iv),
-       grouped AS (SELECT *, sum(brk) OVER (ORDER BY s ROWS UNBOUNDED PRECEDING) AS g FROM marked)
-       SELECT min(s) AS start, max(e) AS end, sum(e - s) AS foregroundMs,
-         sum(CASE WHEN state = 'active' THEN e - s ELSE 0 END) AS activeMs,
-         group_concat(DISTINCT profile_id) AS profiles
-       FROM grouped GROUP BY g ORDER BY start DESC LIMIT ?`,
+type ActivitySession = {
+  start: number;
+  end: number;
+  foregroundMs: number;
+  activeMs: number;
+  profileIds: number[];
+};
+
+/** Activity sessions, newest first: active/idle intervals clustered by a gap threshold, in JS since window functions are several times slower. */
+function activitySessions(
+  db: Database,
+  f: VisitFilter,
+  r: Range,
+  maxIntervalMs: number,
+  gapMs: number,
+): ActivitySession[] {
+  const iw = intervalWhere(f, r, maxIntervalMs);
+  const rows = db
+    .query<{ start: number; end: number; active: number; profileId: number }, SqlParam[]>(
+      `SELECT ai.started_at AS start, ai.ended_at AS end, ai.state = 'active' AS active, ai.profile_id AS profileId
+       FROM activity_intervals ai WHERE ${iw.sql} AND ai.state IN ('active', 'idle') ORDER BY ai.started_at`,
     )
-    .all(...iw.params, gapMs, limit);
+    .all(...iw.params);
+  const sessions: (Omit<ActivitySession, "profileIds"> & { profiles: Set<number> })[] = [];
+  let current: (typeof sessions)[number] | undefined;
+  for (const { start, end, active, profileId } of rows) {
+    if (!current || start - current.end > gapMs) {
+      current = { start, end, foregroundMs: 0, activeMs: 0, profiles: new Set() };
+      sessions.push(current);
+    }
+    current.end = Math.max(current.end, end);
+    current.foregroundMs += end - start;
+    if (active) current.activeMs += end - start;
+    current.profiles.add(profileId);
+  }
+  return sessions.reverse().map(({ profiles, ...s }) => ({ ...s, profileIds: [...profiles] }));
 }
 
-function summary(db: Database, f: VisitFilter, r: Range, gapMs: number) {
+function summary(db: Database, f: VisitFilter, r: Range, maxIntervalMs: number, gapMs: number) {
   const w = countWhere(f, r);
   const counts = one<{
     visits: number;
@@ -95,7 +126,7 @@ function summary(db: Database, f: VisitFilter, r: Range, gapMs: number) {
      FROM visits v WHERE ${w.sql}`,
     w.params,
   );
-  const iw = intervalWhere(f, r);
+  const iw = intervalWhere(f, r, maxIntervalMs);
   const time = one<{ activeMs: number | null; foregroundMs: number | null; days: number }>(
     db,
     `SELECT sum(CASE WHEN ai.state = 'active' THEN ${clipped(r.from, r.to)} END) AS activeMs,
@@ -104,7 +135,7 @@ function summary(db: Database, f: VisitFilter, r: Range, gapMs: number) {
      FROM activity_intervals ai WHERE ${iw.sql}`,
     iw.params,
   );
-  const sessions = activitySessions(db, f, r, gapMs, 100_000).length;
+  const sessions = activitySessions(db, f, r, maxIntervalMs, gapMs).length;
   return {
     visits: counts.visits,
     uniqueUrls: counts.urls,
@@ -125,41 +156,61 @@ function summary(db: Database, f: VisitFilter, r: Range, gapMs: number) {
   };
 }
 
-function series(db: Database, f: VisitFilter, r: Range, unit: BucketUnit, weekStartsOn: 0 | 1) {
+function series(
+  db: Database,
+  f: VisitFilter,
+  r: Range,
+  maxIntervalMs: number,
+  unit: BucketUnit,
+  weekStartsOn: 0 | 1,
+) {
   const bs = buckets(r.from, r.to, unit, f.timeZone, weekStartsOn);
   const json = JSON.stringify(bs.map((b) => [b.key, b.start, b.end]));
   const w = visitWhere({ ...f, from: null, to: null });
+  // By time, whatever the filter: a bucket bounds the rows read, while a matching page or host can span all history.
   const visits = db
     .query<{ key: string; visits: number }, SqlParam[]>(
-      `SELECT b.value ->> 0 AS key,
-         (SELECT count(*) FROM visits v WHERE ${w.sql} AND v.started_at >= b.value ->> 1 AND v.started_at < b.value ->> 2) AS visits
-       FROM json_each(?) b`,
+      `WITH ${BUCKETS}
+       SELECT b.key, (SELECT count(*) FROM visits v INDEXED BY visits_user_time
+                      WHERE ${w.sql} AND v.started_at >= b.start AND v.started_at < b.end) AS visits
+       FROM b`,
     )
-    .all(...w.params, json);
-  const iw = intervalWhere(f, r);
+    .all(json, ...w.params);
+  // Only the bucket's own bounds: with the range's as well, SQLite would seek the whole range per bucket.
+  const iw = intervalsMatching(f, {
+    sql: "ai.started_at < b.end AND ai.started_at > b.start - ? AND ai.ended_at > b.start",
+    params: [maxIntervalMs],
+  });
+  // CROSS JOIN keeps the buckets outside: one index seek each.
   const time = db
     .query<{ key: string; activeMs: number | null; foregroundMs: number | null }, SqlParam[]>(
-      `SELECT b.value ->> 0 AS key,
-         sum(CASE WHEN ai.state = 'active' THEN max(0, min(ai.ended_at, b.value ->> 2) - max(ai.started_at, b.value ->> 1)) END) AS activeMs,
-         sum(CASE WHEN ai.state IN ('active', 'idle') THEN max(0, min(ai.ended_at, b.value ->> 2) - max(ai.started_at, b.value ->> 1)) END) AS foregroundMs
-       FROM json_each(?) b JOIN activity_intervals ai ON ${iw.sql}
-         AND ai.started_at < b.value ->> 2 AND ai.ended_at > b.value ->> 1
+      `WITH ${BUCKETS}
+       SELECT b.key,
+         sum(CASE WHEN ai.state = 'active' THEN max(0, min(ai.ended_at, b.end) - max(ai.started_at, b.start)) END) AS activeMs,
+         sum(CASE WHEN ai.state IN ('active', 'idle') THEN max(0, min(ai.ended_at, b.end) - max(ai.started_at, b.start)) END) AS foregroundMs
+       FROM b CROSS JOIN activity_intervals ai ON ${iw.sql}
        GROUP BY b.key`,
     )
     .all(json, ...iw.params);
+  const visitsByKey = new Map(visits.map((v) => [v.key, v.visits]));
   const timeByKey = new Map(time.map((t) => [t.key, t]));
   return {
     unit,
-    items: bs.map((b, i) => ({
+    items: bs.map((b) => ({
       key: b.key,
       start: b.start,
       end: b.end,
-      visits: visits[i]?.visits ?? 0,
+      visits: visitsByKey.get(b.key) ?? 0,
       activeMs: timeByKey.get(b.key)?.activeMs ?? 0,
       foregroundMs: timeByKey.get(b.key)?.foregroundMs ?? 0,
     })),
   };
 }
+
+/** Totals per host first: joining hosts, domains and categories to every visit costs more than the grouping. */
+const hostTotals = (w: Where) =>
+  `ht AS (SELECT v.host_id, sum(v.source != 'observed') AS visits, sum(v.active_ms) AS activeMs, sum(v.foreground_ms) AS foregroundMs
+          FROM visits v WHERE ${w.sql} GROUP BY v.host_id)`;
 
 /** A domain's icon: its main host's (apex or www) when known, else the newest of its other hosts. */
 const domainIcon = (userId: string) =>
@@ -189,14 +240,15 @@ function topDomains(
       },
       SqlParam[]
     >(
-      `SELECT d.name AS domain, sum(v.source != 'observed') AS visits, sum(v.active_ms) AS activeMs, sum(v.foreground_ms) AS foregroundMs,
-         c.id AS categoryId, c.name AS category, c.color AS categoryColor, ${domainIcon("v.user_id")} AS faviconUrl
-       FROM visits v JOIN hosts h ON h.id = v.host_id JOIN domains d ON d.id = h.domain_id
-       LEFT JOIN domain_categories dc ON dc.user_id = v.user_id AND dc.domain_id = d.id
+      `WITH ${hostTotals(w)}
+       SELECT d.name AS domain, sum(ht.visits) AS visits, sum(ht.activeMs) AS activeMs, sum(ht.foregroundMs) AS foregroundMs,
+         c.id AS categoryId, c.name AS category, c.color AS categoryColor, ${domainIcon("?")} AS faviconUrl
+       FROM ht JOIN hosts h ON h.id = ht.host_id JOIN domains d ON d.id = h.domain_id
+       LEFT JOIN domain_categories dc ON dc.user_id = ? AND dc.domain_id = d.id
        LEFT JOIN categories c ON c.id = dc.category_id
-       WHERE ${w.sql} GROUP BY d.id ORDER BY ${by === "active" ? "activeMs" : "visits"} DESC LIMIT ?`,
+       GROUP BY d.id ORDER BY ${by === "active" ? "activeMs" : "visits"} DESC LIMIT ?`,
     )
-    .all(...w.params, limit);
+    .all(...w.params, f.userId, f.userId, limit);
 }
 
 /** Sites ranked by host, whatever URL detail is recorded; a site is named by its host, never by a page title. */
@@ -219,25 +271,28 @@ function topHosts(db: Database, f: VisitFilter, r: Range, by: "visits" | "active
     .all(...w.params, limit, f.userId);
 }
 
-function heatmap(db: Database, f: VisitFilter, r: Range) {
+function heatmap(db: Database, f: VisitFilter, r: Range, maxIntervalMs: number) {
   const segs = JSON.stringify(
     offsetSegments(r.from, r.to, f.timeZone).map((s) => [s.start, s.end, s.offset]),
   );
   const w = visitWhere({ ...f, from: r.from, to: r.to });
-  const local = "(v.started_at + s.value ->> 2)";
+  const local = "(v.started_at + s.offset)";
+  // CROSS JOIN: one index seek per offset segment, instead of scanning the segments for every visit.
   const visits = db
     .query<{ weekday: number; hour: number; visits: number }, SqlParam[]>(
-      `SELECT ${weekdaySql(local)} AS weekday, ${hourSql(local)} AS hour, count(*) AS visits
-       FROM json_each(?) s JOIN visits v ON v.started_at >= s.value ->> 0 AND v.started_at < s.value ->> 1 AND ${w.sql}
+      `WITH ${SEGMENTS}
+       SELECT ${weekdaySql(local)} AS weekday, ${hourSql(local)} AS hour, count(*) AS visits
+       FROM s CROSS JOIN visits v ON v.started_at >= s.start AND v.started_at < s.end AND ${w.sql}
        GROUP BY weekday, hour`,
     )
     .all(segs, ...w.params);
-  const iw = intervalWhere(f, r);
-  const localI = "(ai.started_at + s.value ->> 2)";
+  const iw = intervalWhere(f, r, maxIntervalMs);
+  const localI = "(ai.started_at + s.offset)";
   const active = db
     .query<{ weekday: number; hour: number; activeMs: number }, SqlParam[]>(
-      `SELECT ${weekdaySql(localI)} AS weekday, ${hourSql(localI)} AS hour, sum(ai.ended_at - ai.started_at) AS activeMs
-       FROM json_each(?) s JOIN activity_intervals ai ON ai.started_at >= s.value ->> 0 AND ai.started_at < s.value ->> 1
+      `WITH ${SEGMENTS}
+       SELECT ${weekdaySql(localI)} AS weekday, ${hourSql(localI)} AS hour, sum(ai.ended_at - ai.started_at) AS activeMs
+       FROM s CROSS JOIN activity_intervals ai ON ai.started_at >= s.start AND ai.started_at < s.end
          AND ai.state = 'active' AND ${iw.sql}
        GROUP BY weekday, hour`,
     )
@@ -257,9 +312,11 @@ function byDimension(
     dim === "device" ? "dv.name" : dim === "profile" ? "dv.name || ' · ' || bp.name" : "bp.browser";
   return db
     .query<{ key: string; label: string; visits: number; activeMs: number | null }, SqlParam[]>(
-      `SELECT ${key} AS key, ${label} AS label, sum(v.source != 'observed') AS visits, sum(v.active_ms) AS activeMs
-       FROM visits v JOIN browser_profiles bp ON bp.id = v.profile_id JOIN devices dv ON dv.id = bp.device_id
-       WHERE ${w.sql} GROUP BY ${key} ORDER BY visits DESC`,
+      `WITH pt AS (SELECT v.profile_id, sum(v.source != 'observed') AS visits, sum(v.active_ms) AS activeMs
+                   FROM visits v WHERE ${w.sql} GROUP BY v.profile_id)
+       SELECT ${key} AS key, ${label} AS label, sum(pt.visits) AS visits, sum(pt.activeMs) AS activeMs
+       FROM pt JOIN browser_profiles bp ON bp.id = pt.profile_id JOIN devices dv ON dv.id = bp.device_id
+       GROUP BY ${key} ORDER BY visits DESC`,
     )
     .all(...w.params);
 }
@@ -277,27 +334,30 @@ function byCategory(db: Database, f: VisitFilter, r: Range) {
       },
       SqlParam[]
     >(
-      `SELECT c.id AS categoryId, c.name, c.color, sum(v.source != 'observed') AS visits, sum(v.active_ms) AS activeMs
-       FROM visits v JOIN hosts h ON h.id = v.host_id
-       LEFT JOIN domain_categories dc ON dc.user_id = v.user_id AND dc.domain_id = h.domain_id
+      `WITH ${hostTotals(w)}
+       SELECT c.id AS categoryId, c.name, c.color, sum(ht.visits) AS visits, sum(ht.activeMs) AS activeMs
+       FROM ht JOIN hosts h ON h.id = ht.host_id
+       LEFT JOIN domain_categories dc ON dc.user_id = ? AND dc.domain_id = h.domain_id
        LEFT JOIN categories c ON c.id = dc.category_id
-       WHERE ${w.sql} GROUP BY c.id ORDER BY visits DESC`,
+       GROUP BY c.id ORDER BY visits DESC`,
     )
-    .all(...w.params);
+    .all(...w.params, f.userId);
 }
 
-/** Domains whose first-ever visit falls in the range are "new"; the others in range are "returning". */
+/** Domains visited in the range are "returning" if visited before it, else "new". */
 function newVsReturning(db: Database, f: VisitFilter, r: Range) {
   const w = visitWhere({ ...f, from: r.from, to: r.to });
+  // Per domain, one seek per host in visits(host_id, user_id, started_at) instead of reading all visits.
   return one<{ newDomains: number; returningDomains: number }>(
     db,
     `WITH inrange AS (SELECT DISTINCT h.domain_id FROM visits v JOIN hosts h ON h.id = v.host_id WHERE ${w.sql}),
-     firsts AS (
-       SELECT i.domain_id, (SELECT min(v2.started_at) FROM visits v2 JOIN hosts h2 ON h2.id = v2.host_id
-                            WHERE v2.user_id = ? AND h2.domain_id = i.domain_id AND v2.source != 'observed') AS first
+     marked AS (
+       SELECT EXISTS (SELECT 1 FROM hosts h2 CROSS JOIN visits v2 ON v2.user_id = ? AND v2.host_id = h2.id
+                        AND v2.started_at < ? AND v2.source != 'observed'
+                      WHERE h2.domain_id = i.domain_id) AS seen
        FROM inrange i)
-     SELECT coalesce(sum(first >= ?), 0) AS newDomains, coalesce(sum(first < ?), 0) AS returningDomains FROM firsts`,
-    [...w.params, f.userId, r.from, r.from],
+     SELECT coalesce(sum(NOT seen), 0) AS newDomains, coalesce(sum(seen), 0) AS returningDomains FROM marked`,
+    [...w.params, f.userId, r.from],
   );
 }
 
@@ -317,6 +377,7 @@ const StatsQuery = {
 };
 
 export function statsRoutes(ctx: AppContext) {
+  const maxIntervalMs = ctx.config.maxIntervalMs;
   const prefsOf = (userId: number) => getPreferences(ctx.db, userId);
   const weekStart = (userId: number, override: number | undefined): 0 | 1 => {
     if (override === 0 || override === 1) return override;
@@ -333,6 +394,7 @@ export function statsRoutes(ctx: AppContext) {
           ctx.db,
           f,
           range(ctx.db, f, ctx.now()),
+          maxIntervalMs,
           prefsOf(session.userId).sessionGapMinutes * 60_000,
         );
       },
@@ -346,8 +408,8 @@ export function statsRoutes(ctx: AppContext) {
         const gap = prefsOf(session.userId).sessionGapMinutes * 60_000;
         const previous = { from: r.from - (r.to - r.from), to: r.from };
         return {
-          current: summary(ctx.db, f, r, gap),
-          previous: summary(ctx.db, f, previous, gap),
+          current: summary(ctx.db, f, r, maxIntervalMs, gap),
+          previous: summary(ctx.db, f, previous, maxIntervalMs, gap),
           previousRange: previous,
         };
       },
@@ -361,6 +423,7 @@ export function statsRoutes(ctx: AppContext) {
           ctx.db,
           f,
           range(ctx.db, f, ctx.now()),
+          maxIntervalMs,
           query.unit ?? "day",
           weekStart(session.userId, query.weekStartsOn),
         );
@@ -423,7 +486,7 @@ export function statsRoutes(ctx: AppContext) {
       "/heatmap",
       ({ session, query }) => {
         const f = filterOf(session.userId, query);
-        return heatmap(ctx.db, f, range(ctx.db, f, ctx.now()));
+        return heatmap(ctx.db, f, range(ctx.db, f, ctx.now()), maxIntervalMs);
       },
       { query: t.Object(StatsQuery) },
     )
@@ -473,9 +536,9 @@ export function statsRoutes(ctx: AppContext) {
           ctx.db,
           f,
           r,
+          maxIntervalMs,
           prefsOf(session.userId).sessionGapMinutes * 60_000,
-          query.limit ?? 200,
-        );
+        ).slice(0, query.limit ?? 200);
         const visitsIn = (start: number, end: number) => {
           // The session end is inclusive: a visit starting at the last interval's end still belongs to it.
           const w = visitWhere({ ...f, from: start, to: end + 1 });
@@ -496,7 +559,7 @@ export function statsRoutes(ctx: AppContext) {
               end: s.end,
               foregroundMs: s.foregroundMs,
               activeMs: s.activeMs,
-              profileIds: s.profiles.split(",").map(Number),
+              profileIds: s.profileIds,
               visits: v?.visits ?? 0,
               topDomains: v?.domains ? v.domains.split(",") : [],
             };
@@ -517,7 +580,7 @@ export function statsRoutes(ctx: AppContext) {
         const r = range(ctx.db, f, ctx.now());
         if (r.to - r.from > MAX_TIMELINE_SPAN) return status(400, { code: "range_too_large" });
         const w = visitWhere({ ...f, from: r.from, to: r.to });
-        const iw = intervalWhere(f, r);
+        const iw = intervalWhere(f, r, maxIntervalMs);
         const gaps = ctx.db
           .query<
             { start: number; end: number; cause: string; profileId: number },
@@ -649,9 +712,12 @@ export function statsRoutes(ctx: AppContext) {
         );
         const recent = ctx.db
           .query<{ url: string; title: string; at: number }, SqlParam[]>(
-            `SELECT u.url, ti.text AS title, v.started_at AS at FROM visits v JOIN urls u ON u.id = v.url_id
+            // The 20 visits first: a popular domain has too many to join every one before sorting.
+            `SELECT u.url, ti.text AS title, v.started_at AS at
+             FROM (SELECT v.id FROM visits v WHERE ${w.sql} ORDER BY v.started_at DESC LIMIT 20) recent
+             JOIN visits v ON v.id = recent.id JOIN urls u ON u.id = v.url_id
              JOIN pages p ON p.id = v.page_id JOIN titles ti ON ti.id = p.title_id
-             WHERE ${w.sql} ORDER BY v.started_at DESC LIMIT 20`,
+             ORDER BY v.started_at DESC`,
           )
           .all(...w.params);
         const category = ctx.db
@@ -675,7 +741,14 @@ export function statsRoutes(ctx: AppContext) {
           uniquePages: totals.pages,
           avgVisitActiveMs: totals.avgActive === null ? null : Math.round(totals.avgActive),
           category: category ?? null,
-          trend: series(ctx.db, f, r, query.unit ?? "day", weekStart(session.userId, undefined)),
+          trend: series(
+            ctx.db,
+            f,
+            r,
+            maxIntervalMs,
+            query.unit ?? "day",
+            weekStart(session.userId, undefined),
+          ),
           topHosts: topHosts(ctx.db, f, r, "visits", 20),
           recentPages: recent,
           devices: byDimension(ctx.db, f, r, "device"),

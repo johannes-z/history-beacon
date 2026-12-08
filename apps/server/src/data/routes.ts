@@ -15,9 +15,10 @@ const EXPORT_TABLES = {
              v.foreground_ms AS foregroundMs, v.active_ms AS activeMs
            FROM visits v JOIN urls u ON u.id = v.url_id JOIN pages p ON p.id = v.page_id JOIN titles ti ON ti.id = p.title_id
            WHERE v.user_id = ? AND v.id > ? ORDER BY v.id LIMIT 1000`,
+  // Unary +: pages by id; the covering user index would read and sort all the user's intervals for every page.
   intervals: `SELECT ai.id, ai.profile_id AS profileId, ai.started_at AS startedAt, ai.ended_at AS endedAt, ai.state,
                 (SELECT client_id FROM visits WHERE id = ai.visit_id) AS visitClientId
-              FROM activity_intervals ai WHERE ai.user_id = ? AND ai.id > ? ORDER BY ai.id LIMIT 1000`,
+              FROM activity_intervals ai WHERE +ai.user_id = ? AND ai.id > ? ORDER BY ai.id LIMIT 1000`,
   gaps: `SELECT id, profile_id AS profileId, started_at AS startedAt, ended_at AS endedAt, cause FROM gaps
          WHERE user_id = ? AND id > ? ORDER BY id LIMIT 1000`,
 } as const;

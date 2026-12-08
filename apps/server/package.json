@@ -5,7 +5,8 @@
   "scripts": {
     "start": "bun src/index.ts",
     "build": "bun build src/index.ts src/cli.ts --target bun --outdir ../../dist/server",
-    "cli": "bun src/cli.ts"
+    "cli": "bun src/cli.ts",
+    "bench": "bun bench/queries.ts"
   },
   "dependencies": {
     "@elysiajs/openapi": "^1.4.17",

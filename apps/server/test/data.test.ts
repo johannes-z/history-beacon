@@ -330,7 +330,7 @@ describe("admin", () => {
       tables: { name: string; rows: number }[];
     };
     expect(metrics.database.sizeBytes).toBeGreaterThan(0);
-    expect(metrics.database.schemaVersion).toBe(5);
+    expect(metrics.database.schemaVersion).toBe(6);
     expect(metrics.runtime.bunVersion).toBe(Bun.version);
     const rows = Object.fromEntries(metrics.tables.map((t) => [t.name, t.rows]));
     const visits = env.db.query<{ c: number }, []>("SELECT count(*) AS c FROM visits").get()?.c;

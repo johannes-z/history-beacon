@@ -167,19 +167,26 @@ export function createFormatter(
   };
 }
 
+// Building a formatter costs more than formatting: offset sampling over years calls this thousands of times.
+const partsFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** Wall-clock parts of an instant in a time zone, used for bucketing and ISO input. */
 export function zonedParts(ms: number, timeZone: string) {
-  const f = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    weekday: "short",
-  });
+  let f = partsFormats.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      weekday: "short",
+    });
+    partsFormats.set(timeZone, f);
+  }
   const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
   return {
     year: Number(p.year),

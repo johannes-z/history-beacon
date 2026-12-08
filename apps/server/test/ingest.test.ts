@@ -452,7 +452,7 @@ describe("synced devices", () => {
       synced("https://a.com/", T0 + 60_000),
     ]);
     // The state before the migration: repeats stored a few seconds after a kept visit.
-    env.db.run("DELETE FROM schema_migrations WHERE version = 5");
+    env.db.run("DELETE FROM schema_migrations WHERE version >= 5");
     const repeat = synced("https://a.com/", T0 + 28_569);
     for (const [clientId, from, at] of [
       [repeat.visitId, T0 + 20_274, repeat.at],

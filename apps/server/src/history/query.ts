@@ -18,11 +18,7 @@ import {
   type VisitFilter,
 } from "./filters.ts";
 
-type RawRow = Omit<VisitRow, "qualifiers" | "durationMs"> & {
-  qualifiers: string;
-  sortValue: SqlParam;
-  groupValue: SqlParam;
-};
+type RawRow = Omit<VisitRow, "qualifiers" | "durationMs" | "groupKey"> & { qualifiers: string };
 
 export const VISIT_COLUMNS = `
   v.id, v.started_at AS startedAt, v.ended_at AS endedAt, v.foreground_ms AS foregroundMs, v.active_ms AS activeMs,
@@ -56,10 +52,7 @@ function orderColumns(o: Pick<ListOptions, "sort" | "dir" | "group">): OrderCol[
   return cols;
 }
 
-export function toVisitRow(
-  r: Omit<RawRow, "sortValue" | "groupValue" | "groupKey">,
-  groupKey: string | null = null,
-): VisitRow {
+export function toVisitRow(r: RawRow, groupKey: string | null = null): VisitRow {
   return {
     ...r,
     qualifiers: r.qualifiers ? r.qualifiers.split(",") : [],
@@ -87,21 +80,37 @@ export function listVisits(
     params.push(JSON.stringify(o.ids));
   }
   const groupExpr = o.group === "none" || o.group === "date" ? null : GROUP_EXPR[o.group];
-  const sql = `
-    SELECT ${VISIT_COLUMNS}, ${SORT_EXPR[o.sort].expr} AS sortValue, ${groupExpr ?? "NULL"} AS groupValue
-    FROM visits v ${VISIT_JOINS}
+  // Ids first, joined after: joining every matching visit before sorting costs seconds.
+  const pageSql = `
+    SELECT v.id, ${SORT_EXPR[o.sort].expr} AS sortValue, ${groupExpr ?? "NULL"} AS groupValue
+    FROM visits v
     WHERE ${conditions.join(" AND ")}
     ORDER BY ${cols.map((c) => `${c.expr} ${c.dir}`).join(", ")}
     LIMIT ?`;
-  const rows = db.query<RawRow, SqlParam[]>(sql).all(...params, o.limit + 1);
-  const items = rows.slice(0, o.limit).map(({ sortValue, groupValue, ...r }) => ({
-    ...toVisitRow(r, groupValue === null || groupValue === undefined ? null : String(groupValue)),
-    order: [...(groupExpr === null ? [] : [groupValue]), sortValue, r.id],
-  }));
+  const { keys, rows } = db.transaction(() => {
+    const keys = db
+      .query<{ id: number; sortValue: SqlParam; groupValue: SqlParam }, SqlParam[]>(pageSql)
+      .all(...params, o.limit + 1);
+    const rows = db
+      .query<RawRow, [string]>(
+        `SELECT ${VISIT_COLUMNS} FROM visits v ${VISIT_JOINS} WHERE v.id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(keys.slice(0, o.limit).map((k) => k.id)));
+    return { keys, rows };
+  })();
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const items = keys.slice(0, o.limit).map(({ id, sortValue, groupValue }) => {
+    const r = byId.get(id);
+    if (!r) throw new Error(`visit ${id} vanished inside a read transaction`);
+    return {
+      ...toVisitRow(r, groupValue === null || groupValue === undefined ? null : String(groupValue)),
+      order: [...(groupExpr === null ? [] : [groupValue]), sortValue, id],
+    };
+  });
   const last = items.at(-1);
   return {
     items,
-    nextCursor: rows.length > o.limit && last ? encodeCursor(last.order) : null,
+    nextCursor: keys.length > o.limit && last ? encodeCursor(last.order) : null,
   };
 }
 

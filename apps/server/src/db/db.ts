@@ -7,6 +7,7 @@ import hostIcons from "./migrations/0002_host_icons.sql" with { type: "text" };
 import serverSettings from "./migrations/0003_server_settings.sql" with { type: "text" };
 import syncedVisitKey from "./migrations/0004_synced_visit_key.sql" with { type: "text" };
 import syncedMinuteDedup from "./migrations/0005_synced_minute_dedup.sql" with { type: "text" };
+import queryIndexes from "./migrations/0006_query_indexes.sql" with { type: "text" };
 
 type Migration = { version: number; name: string; sql: string };
 
@@ -16,6 +17,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 3, name: "server_settings", sql: serverSettings },
   { version: 4, name: "synced_visit_key", sql: syncedVisitKey },
   { version: 5, name: "synced_minute_dedup", sql: syncedMinuteDedup },
+  { version: 6, name: "query_indexes", sql: queryIndexes },
 ];
 
 export function openDatabase(path: string): Database {
@@ -25,6 +27,9 @@ export function openDatabase(path: string): Database {
   db.run("PRAGMA synchronous = NORMAL");
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
+  // The 2 MiB default cache thrashes on index-heavy deletes and large sorts; this is at most 64 MiB per process (one connection each).
+  db.run("PRAGMA cache_size = -65536");
+  db.run("PRAGMA temp_store = MEMORY");
   return db;
 }
 
