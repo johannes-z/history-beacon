@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { Logger } from "../log.ts";
 import init from "./migrations/0001_init.sql" with { type: "text" };
 import hostIcons from "./migrations/0002_host_icons.sql" with { type: "text" };
@@ -47,7 +47,22 @@ export function isMigrated(db: Database, migrations = MIGRATIONS): boolean {
   return currentVersion(db) === Math.max(...migrations.map((m) => m.version));
 }
 
-/** Applies pending migrations, each in its own transaction, after a VACUUM INTO backup of a non-empty database. */
+/** Deletes all but the newest pre-migration backup of the database at `path`. */
+function pruneBackups(path: string, log: Logger): void {
+  const dir = dirname(path);
+  const prefix = `${basename(path)}.pre-v`;
+  const backups = readdirSync(dir)
+    .map((name) => ({ name, at: /-(\d+)\.bak$/.exec(name)?.[1] }))
+    .filter((b) => b.name.startsWith(prefix) && b.at !== undefined)
+    .sort((a, b) => Number(b.at) - Number(a.at));
+  for (const old of backups.slice(1)) {
+    const target = join(dir, old.name);
+    rmSync(target);
+    log.info("old pre-migration backup deleted", { target });
+  }
+}
+
+/** Applies pending migrations, each in its own transaction, after a VACUUM INTO backup of a non-empty database; keeps only the newest backup. */
 export function migrate(
   db: Database,
   opts: { backupPath: string | null; log: Logger; migrations?: Migration[] },
@@ -55,8 +70,7 @@ export function migrate(
   const migrations = opts.migrations ?? MIGRATIONS;
   const from = currentVersion(db);
   const pending = migrations.filter((m) => m.version > from).sort((a, b) => a.version - b.version);
-  if (pending.length === 0) return;
-  if (from > 0 && opts.backupPath) {
+  if (from > 0 && pending.length > 0 && opts.backupPath) {
     const target = `${opts.backupPath}.pre-v${pending[0]?.version}-${Date.now()}.bak`;
     db.query("VACUUM INTO ?").run(target);
     opts.log.info("pre-migration backup written", { target });
@@ -72,4 +86,5 @@ export function migrate(
     })();
     opts.log.info("migration applied", { version: m.version, name: m.name });
   }
+  if (opts.backupPath) pruneBackups(opts.backupPath, opts.log);
 }

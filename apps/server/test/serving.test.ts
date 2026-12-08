@@ -125,6 +125,30 @@ describe("migrations on disk", () => {
     backup.close();
   });
 
+  test("only the newest pre-migration backup of the database is kept", () => {
+    const folder = join(dir, "pruned");
+    const path = join(folder, "history.db");
+    const db = openDatabase(path);
+    migrate(db, { backupPath: null, log });
+    const unrelated = ["other.db.pre-v1-500.bak", "manual.bak"];
+    for (const name of ["history.db.pre-v1-1000.bak", "history.db.pre-v2-2000.bak", ...unrelated])
+      writeFileSync(join(folder, name), "");
+    const backups = () =>
+      readdirSync(folder)
+        .filter((f) => f.endsWith(".bak"))
+        .sort();
+
+    migrate(db, { backupPath: path, log });
+    expect(backups()).toEqual(["history.db.pre-v2-2000.bak", ...unrelated].sort());
+
+    const next = { version: MIGRATIONS.length + 1, name: "noop", sql: "CREATE TABLE marker (x);" };
+    migrate(db, { backupPath: path, log, migrations: [...MIGRATIONS, next] });
+    db.close();
+    const left = backups().filter((f) => !unrelated.includes(f));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toStartWith(`history.db.pre-v${next.version}-`);
+  });
+
   test("openDatabase enables WAL and foreign keys", () => {
     const db = openDatabase(join(dir, "pragmas", "x.db"));
     expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
