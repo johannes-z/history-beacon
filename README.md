@@ -19,7 +19,7 @@ file and serves a web app to search, browse and analyse it across all your brows
   charts and totals refresh when shown, at most once a minute; a banner shows while live updates
   are suspended (a reverse proxy must pass WebSocket upgrades). Replaces the browser's history page (Ctrl+H, `brave://history`) with a searchable,
   day-by-day view of this browser's own history, consecutive pages of one site grouped as in the
-  web app, plus the tabs from other devices synced to the browser account; it links to the web app.
+  web app, with one-click filters for a time range and the most visited sites, plus the tabs from other devices synced to the browser account; it links to the web app.
 - **Privacy first**: incognito is never recorded; tracking parameters, tokens and login, password
   and payment pages are stripped or dropped in the browser before anything is sent; exclusion rules
   can be set per browser and on the server. Admins choose how long the server keeps history

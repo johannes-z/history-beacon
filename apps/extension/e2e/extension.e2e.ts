@@ -196,6 +196,8 @@ test("with the live connection open, a visit reaches the server without waiting 
 }, 60_000);
 
 test("the history page lists, filters and removes the browser's own history", async () => {
+  // A second site keeps the top sites listed while example.test is the chosen one.
+  await worker.evaluate(() => chrome.history.addUrl({ url: "https://other.test/" }));
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/history.html`);
   expect(page.url()).toBe(`chrome-extension://${extensionId}/history.html`);
@@ -207,6 +209,26 @@ test("the history page lists, filters and removes the browser's own history", as
   await today.getByRole("button", { name: /^Show the \d+ pages from example\.test$/ }).click();
   await today.getByRole("link", { name: "Page /one" }).waitFor();
   await today.getByRole("link", { name: "Page /two" }).waitFor();
+
+  // Quick filters: a time range toggles off when clicked again; a site stays until its tag is dismissed.
+  const filters = page.getByRole("group", { name: "Quick filters" });
+  await filters.getByRole("button", { name: "Yesterday" }).click();
+  await page.getByText("Nothing found.").waitFor();
+  await filters.getByRole("button", { name: "Yesterday" }).click();
+  await today.getByRole("link", { name: "Page /one" }).waitFor();
+  const topSite = filters.getByRole("button", { name: /^example\.test \d+$/ });
+  await topSite.click();
+  await filters.getByRole("button", { name: /^other\.test \d+$/ }).waitFor();
+  const clearHost = filters.getByRole("button", {
+    name: "Show all sites again, not only example.test",
+  });
+  await clearHost.click();
+  await clearHost.waitFor({ state: "detached" });
+  // The site's top-site tag comes back unselected.
+  expect(await topSite.getAttribute("aria-pressed")).toBe("false");
+  expect(
+    await filters.getByRole("button", { name: "Yesterday" }).getAttribute("aria-pressed"),
+  ).toBe("false");
 
   // Inside a word: Chrome's own search matches word prefixes only and would find nothing.
   await page.getByRole("searchbox").fill("wo");

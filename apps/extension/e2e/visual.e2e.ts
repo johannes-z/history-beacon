@@ -191,6 +191,18 @@ test("connected pages render flawlessly at every width", async () => {
       }),
     ).toEqual([]);
     expect(
+      await capture("history.html", `${w.name}/history-quick-filters`, w.viewport, history, {
+        act: async (p) => {
+          const filters = p.getByRole("group", { name: "Quick filters" });
+          await filters.getByRole("button", { name: "Today" }).click();
+          await filters.getByRole("button", { name: /^example\.test \d+$/ }).click();
+          await filters
+            .getByRole("button", { name: "Show all sites again, not only example.test" })
+            .waitFor();
+        },
+      }),
+    ).toEqual([]);
+    expect(
       await capture("history.html", `${w.name}/history-other-devices`, w.viewport, history, {
         act: async (p) => {
           await p.getByRole("tab", { name: "Tabs from other devices" }).click();

@@ -16,15 +16,25 @@ import { ChevronDownRegular } from "@fluentui/react-icons/svg/chevron-down";
 import { ChevronRightRegular } from "@fluentui/react-icons/svg/chevron-right";
 import { DismissRegular } from "@fluentui/react-icons/svg/dismiss";
 import { hostRuns } from "@hb/shared/hosts";
-import { useEffect, useState } from "react";
+import { useLiveQuery } from "@tanstack/react-db";
+import { useState } from "react";
 import { errorText, usePage } from "../page.tsx";
-import { searchHistory, type Entry } from "./search.ts";
+import {
+  createHistoryCollection,
+  entriesQuery,
+  topHostsQuery,
+  type Entry,
+  type Filters,
+  type Range,
+} from "./history.ts";
+import { QuickFilters } from "./QuickFilters.tsx";
 import { faviconUrl, useListStyles } from "./styles.ts";
 
 const PAGE_SIZE = 200;
+const TOP_HOSTS = 6;
 const DAY = 86_400_000;
 
-type Listing = { text: string; entries: Entry[]; next: number | null };
+const history = createHistoryCollection();
 
 const useStyles = makeStyles({
   // A host group's pages hang off its row, as in the web app.
@@ -145,54 +155,38 @@ function HostGroupRow(props: {
 }
 
 /** The browser's own history by day, consecutive pages of one host grouped as in the web app. */
-export function BrowserHistory(props: { text: string; onFilterHost: (host: string) => void }) {
+export function BrowserHistory(props: { text: string }) {
   const { t, format } = usePage();
   const list = useListStyles();
   const styles = useStyles();
-  const { text } = props;
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [host, setHost] = useState<string | null>(null);
+  const [range, setRange] = useState<Range | null>(null);
+  const [shown, setShown] = useState({ filters: "", limit: PAGE_SIZE });
+  const [removeError, setRemoveError] = useState<unknown>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
-  useEffect(() => {
-    // Aborted once the text changes: a term without matches reads the whole history.
-    const abort = new AbortController();
-    searchHistory(text, undefined, PAGE_SIZE, abort.signal).then(
-      (r) => !abort.signal.aborted && setListing({ text, ...r }),
-      (err: unknown) => !abort.signal.aborted && setError(err),
-    );
-    return () => abort.abort();
-  }, [text]);
+  const filters: Filters = { text: props.text, host, range };
+  // Each new filter starts again from the first page.
+  const filtersKey = JSON.stringify(filters);
+  const limit = shown.filters === filtersKey ? shown.limit : PAGE_SIZE;
+  // Midnight rather than now, so the queries stay the same from one render to the next.
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  // Explicit keys: deriving them from the query on every render is too slow while typing.
+  // The list asks for one more page than it shows, to tell whether there are more.
+  const listing = useLiveQuery({
+    queryKey: ["browser-history", filtersKey, midnight, limit],
+    query: (q) => entriesQuery(q, history, filters, midnight, limit + 1),
+  });
+  const top = useLiveQuery({
+    queryKey: ["browser-history-hosts", props.text, range, midnight],
+    query: (q) => topHostsQuery(q, history, filters, midnight, TOP_HOSTS),
+  });
+  const loadError = listing.health?.sources.find((source) => source.error)?.error?.cause;
+  const error = removeError ?? loadError ?? null;
 
-  const loadMore = (shown: Listing) => {
-    if (shown.next === null) return;
-    setLoadingMore(true);
-    searchHistory(shown.text, shown.next, PAGE_SIZE)
-      .then(
-        (r) =>
-          setListing((l) =>
-            l?.text === shown.text
-              ? { ...l, entries: [...l.entries, ...r.entries], next: r.next }
-              : l,
-          ),
-        (err: unknown) => setError(err),
-      )
-      .finally(() => setLoadingMore(false));
-  };
-
+  // The row leaves the list once the browser reports the removal.
   const remove = (entry: Entry) =>
-    void chrome.history.deleteUrl({ url: entry.url }).then(
-      () =>
-        setListing(
-          (l) =>
-            l && {
-              ...l,
-              entries: l.entries.filter((e) => e.url !== entry.url),
-            },
-        ),
-      (err: unknown) => setError(err),
-    );
+    void chrome.history.deleteUrl({ url: entry.url }).catch((err: unknown) => setRemoveError(err));
 
   // Keyed by the group's newest page, which stays first while later pages extend the group.
   const toggle = (key: string) =>
@@ -207,23 +201,30 @@ export function BrowserHistory(props: { text: string; onFilterHost: (host: strin
   const dayLabel = (day: string) =>
     day === today ? t("history.today") : day === yesterday ? t("history.yesterday") : day;
 
+  const entries = listing.data.slice(0, limit);
   const days: { day: string; entries: Entry[] }[] = [];
-  for (const entry of listing?.entries ?? []) {
+  for (const entry of entries) {
     const day = format.date(entry.time);
     const last = days.at(-1);
     if (last?.day === day) last.entries.push(entry);
     else days.push({ day, entries: [entry] });
   }
-  const stale = listing !== null && listing.text !== text;
 
   return (
     <>
+      <QuickFilters
+        range={range}
+        onRange={setRange}
+        host={host}
+        onHost={setHost}
+        topHosts={top.data}
+      />
       {error !== null && (
         <MessageBar intent="error">
           <MessageBarBody>{errorText(t, error)}</MessageBarBody>
         </MessageBar>
       )}
-      {listing === null ? (
+      {entries.length === 0 && !listing.isReady ? (
         error === null && (
           <Skeleton aria-label={t("state.loading")} className={list.card}>
             <div className={list.heading}>
@@ -239,14 +240,14 @@ export function BrowserHistory(props: { text: string; onFilterHost: (host: strin
             ))}
           </Skeleton>
         )
-      ) : listing.entries.length === 0 ? (
+      ) : entries.length === 0 ? (
         <Body1 as="p" className={mergeClasses(list.card, list.empty)}>
           {t("history.empty")}
         </Body1>
       ) : (
         <>
           {days.map(({ day, entries }) => (
-            <section key={day} aria-label={dayLabel(day)} aria-busy={stale} className={list.card}>
+            <section key={day} aria-label={dayLabel(day)} className={list.card}>
               <Text as="h2" weight="semibold" className={list.heading}>
                 {dayLabel(day)}
               </Text>
@@ -256,7 +257,7 @@ export function BrowserHistory(props: { text: string; onFilterHost: (host: strin
                     <EntryRow
                       key={first.id}
                       entry={first}
-                      onFilterHost={props.onFilterHost}
+                      onFilterHost={setHost}
                       onRemove={remove}
                     />
                   ) : (
@@ -265,7 +266,7 @@ export function BrowserHistory(props: { text: string; onFilterHost: (host: strin
                       entries={[first, ...rest]}
                       expanded={expanded.has(first.id)}
                       onToggle={() => toggle(first.id)}
-                      onFilterHost={props.onFilterHost}
+                      onFilterHost={setHost}
                       onRemove={remove}
                     />
                   ),
@@ -273,11 +274,10 @@ export function BrowserHistory(props: { text: string; onFilterHost: (host: strin
               </ul>
             </section>
           ))}
-          {listing.next !== null && (
+          {listing.data.length > limit && (
             <Button
               className={styles.footer}
-              disabled={loadingMore}
-              onClick={() => loadMore(listing)}
+              onClick={() => setShown({ filters: filtersKey, limit: limit + PAGE_SIZE })}
             >
               {t("history.more")}
             </Button>

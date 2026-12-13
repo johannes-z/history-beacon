@@ -28,6 +28,11 @@ export class FakeEvent<A extends unknown[]> {
     this.listeners.push(listener);
   }
 
+  removeListener(listener: (...args: A) => unknown): void {
+    const at = this.listeners.indexOf(listener);
+    if (at !== -1) this.listeners.splice(at, 1);
+  }
+
   fire(...args: A): unknown[] {
     return this.listeners.map((l) => l(...args));
   }

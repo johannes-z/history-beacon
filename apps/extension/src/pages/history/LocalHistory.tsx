@@ -57,11 +57,7 @@ export function LocalHistory(props: { webApp: string | null }) {
           {t("history.viewDevices")}
         </Tab>
       </TabList>
-      {view === "history" ? (
-        <BrowserHistory text={text} onFilterHost={setQuery} />
-      ) : (
-        <OtherDevices text={text} />
-      )}
+      {view === "history" ? <BrowserHistory text={text} /> : <OtherDevices text={text} />}
     </PageShell>
   );
 }
