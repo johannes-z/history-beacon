@@ -1,5 +1,9 @@
 # History Beacon
 
+> [!NOTE]
+> This project was developed with AI coding assistants under human direction. Every change was
+> reviewed and tested by the maintainer before release. It still comes without warranty.
+
 Self-hosted browser history and activity analytics. A Chromium extension records which pages you
 visit and how long they are really in front of you; a small server keeps everything in one SQLite
 file and serves a web app to search, browse and analyse it across all your browsers and devices.
