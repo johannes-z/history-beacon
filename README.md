@@ -207,7 +207,9 @@ The extension is in `apps/extension/dist` of the install directory.
 
 ### Extension
 
-1. Copy the extension folder from the server's install directory to each computer with a browser.
+1. On each computer with a browser, unzip `history-beacon-extension-<version>.zip` from the
+   [latest release](https://github.com/johannes-z/history-beacon/releases/latest) into a folder you
+   keep, or copy the extension folder built with the server there.
 2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`), turn on
    **Developer mode**, choose **Load unpacked** and select that folder.
 3. On the options page that opens, enter `PUBLIC_URL` and the sync code from the web app's
@@ -217,8 +219,8 @@ The extension is in `apps/extension/dist` of the install directory.
 ## Upgrade
 
 Each script backs up the database before it updates; the server applies new migrations when it
-starts again. Afterwards, copy the new extension folder to each browser and press the reload button
-on the extension's card.
+starts again. Afterwards, unzip the new release (or copy the new extension folder) over each
+browser's extension folder and press the reload button on the extension's card.
 
 **Docker:**
 

@@ -33,6 +33,24 @@ bun run build:extension
 
 After changing extension code, build again and press the reload button on the extension's card.
 
+## Releasing the extension
+
+Pushing a `v*` tag runs [the release workflow](../.github/workflows/release-extension.yml): it
+runs `bun run check`, builds the extension and attaches `history-beacon-extension-<tag>.zip` to a
+GitHub release. The tag must match `version` in `apps/extension/manifest.json`, so bump that first:
+
+```bash
+VERSION="0.2.0"
+
+(
+set -euo pipefail
+bun -e "const f='apps/extension/manifest.json'; await Bun.write(f, (await Bun.file(f).text()).replace(/\"version\": \"[^\"]*\"/, '\"version\": \"$VERSION\"'))"
+git commit --message "chore(extension): release v$VERSION" apps/extension/manifest.json
+git tag "v$VERSION"
+git push origin HEAD "v$VERSION"
+)
+```
+
 ## Commands
 
 | Command                   | What it does                                                     |
