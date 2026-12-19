@@ -1,0 +1,9 @@
+.git
+**/node_modules
+dist
+data
+apps/extension/dist
+apps/extension/dist-e2e
+test-results
+.env
+apps/server/.env.local
