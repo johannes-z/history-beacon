@@ -67,16 +67,34 @@ async function* readHistory(signal: AbortSignal): AsyncGenerator<Entry[]> {
   }
 }
 
-/** The browser's history, one row per URL, kept current while anything subscribes to it. */
-export function createHistoryCollection(): HistoryCollection {
-  const history = createCollection<Entry, string>({
+/** Visits held back from the list so it doesn't shift while read, until shown. */
+export type HeldVisits = {
+  subscribe: (onChange: () => void) => () => void;
+  count: () => number;
+  show: () => void;
+};
+
+/**
+ * The browser's history, one row per URL, kept current while anything subscribes to it. Visits
+ * reported after it starts (new ones, or a burst the browser account syncs in) are held back.
+ */
+export function createHistoryCollection(): { collection: HistoryCollection; held: HeldVisits } {
+  let held = new Map<string, Entry>();
+  let show = () => {};
+  const listeners = new Set<() => void>();
+  const setHeld = (next: Map<string, Entry>) => {
+    held = next;
+    for (const listener of listeners) listener();
+  };
+
+  const collection = createCollection<Entry, string>({
     id: "browser-history",
     getKey: (entry) => entry.url,
     sync: {
       rowUpdateMode: "full",
       sync: ({ collection, begin, write, commit, markReady, truncate, fail }) => {
         // A page read by the initial scan may have been visited again since, so the newer visit wins.
-        const upsert = (entries: Entry[]) => {
+        const upsert = (entries: Iterable<Entry>) => {
           begin();
           for (const entry of entries) {
             const known = collection.get(entry.url);
@@ -87,15 +105,23 @@ export function createHistoryCollection(): HistoryCollection {
         };
         const onVisited = (item: chrome.history.HistoryItem) => {
           const entry = toEntry(item);
-          if (entry) upsert([entry]);
+          const known = entry && held.get(entry.url);
+          if (entry && !(known && known.time >= entry.time))
+            setHeld(new Map(held).set(entry.url, entry));
         };
         const onVisitRemoved = (removed: chrome.history.RemovedResult) => {
+          const urls = removed.urls ?? [];
+          if (removed.allHistory) setHeld(new Map());
+          else if (urls.some((url) => held.has(url)))
+            setHeld(new Map([...held].filter(([url]) => !urls.includes(url))));
           begin();
           if (removed.allHistory) truncate({ markReady: false });
-          else
-            for (const url of removed.urls ?? [])
-              if (collection.has(url)) write({ type: "delete", key: url });
+          else for (const url of urls) if (collection.has(url)) write({ type: "delete", key: url });
           commit();
+        };
+        show = () => {
+          upsert(held.values());
+          setHeld(new Map());
         };
         chrome.history.onVisited.addListener(onVisited);
         chrome.history.onVisitRemoved.addListener(onVisitRemoved);
@@ -110,6 +136,8 @@ export function createHistoryCollection(): HistoryCollection {
 
         return () => {
           abort.abort();
+          show = () => {};
+          setHeld(new Map());
           chrome.history.onVisited.removeListener(onVisited);
           chrome.history.onVisitRemoved.removeListener(onVisitRemoved);
         };
@@ -117,9 +145,21 @@ export function createHistoryCollection(): HistoryCollection {
     },
   });
   // Pages are listed newest first and filtered by date range and host.
-  history.createIndex((row) => row.time, { indexType: BTreeIndex });
-  history.createIndex((row) => row.host, { indexType: BasicIndex });
-  return history;
+  collection.createIndex((row) => row.time, { indexType: BTreeIndex });
+  collection.createIndex((row) => row.host, { indexType: BasicIndex });
+  return {
+    collection,
+    held: {
+      subscribe: (onChange) => {
+        listeners.add(onChange);
+        return () => {
+          listeners.delete(onChange);
+        };
+      },
+      count: () => held.size,
+      show: () => show(),
+    },
+  };
 }
 
 function startOfDay(time: number, daysBack = 0): number {

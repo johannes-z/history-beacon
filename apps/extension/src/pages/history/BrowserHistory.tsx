@@ -12,12 +12,13 @@ import {
   Text,
   tokens,
 } from "@fluentui/react-components";
+import { ArrowUpRegular } from "@fluentui/react-icons/svg/arrow-up";
 import { ChevronDownRegular } from "@fluentui/react-icons/svg/chevron-down";
 import { ChevronRightRegular } from "@fluentui/react-icons/svg/chevron-right";
 import { DismissRegular } from "@fluentui/react-icons/svg/dismiss";
 import { hostRuns } from "@hb/shared/hosts";
 import { useLiveQuery } from "@tanstack/react-db";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { errorText, usePage } from "../page.tsx";
 import {
   createHistoryCollection,
@@ -34,7 +35,7 @@ const PAGE_SIZE = 200;
 const TOP_HOSTS = 6;
 const DAY = 86_400_000;
 
-const history = createHistoryCollection();
+const { collection: history, held } = createHistoryCollection();
 
 const useStyles = makeStyles({
   // A host group's pages hang off its row, as in the web app.
@@ -48,6 +49,18 @@ const useStyles = makeStyles({
   time: { color: tokens.colorNeutralForeground3, fontVariantNumeric: "tabular-nums" },
   host: { maxWidth: "100%" },
   footer: { justifySelf: "center" },
+  // Floats over the list rather than pushing it down when visits arrive.
+  heldBar: {
+    position: "sticky",
+    top: tokens.spacingVerticalS,
+    zIndex: 3,
+    height: 0,
+    // Cancels the page grid's gap, which a zero-height row would still add.
+    marginBottom: `calc(-1 * ${tokens.spacingVerticalL})`,
+    display: "flex",
+    justifyContent: "center",
+  },
+  heldButton: { boxShadow: tokens.shadow8 },
   // A loaded row is as tall as its title and host lines.
   itemPlaceholder: { minHeight: "48px" },
 });
@@ -164,6 +177,7 @@ export function BrowserHistory(props: { text: string }) {
   const [shown, setShown] = useState({ filters: "", limit: PAGE_SIZE });
   const [removeError, setRemoveError] = useState<unknown>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const heldCount = useSyncExternalStore(held.subscribe, held.count);
 
   const filters: Filters = { text: props.text, host, range };
   // Each new filter starts again from the first page.
@@ -196,6 +210,11 @@ export function BrowserHistory(props: { text: string }) {
       return next;
     });
 
+  const showHeld = () => {
+    held.show();
+    window.scrollTo({ top: 0 });
+  };
+
   const today = format.date(Date.now());
   const yesterday = format.date(Date.now() - DAY);
   const dayLabel = (day: string) =>
@@ -219,6 +238,19 @@ export function BrowserHistory(props: { text: string }) {
         onHost={setHost}
         topHosts={top.data}
       />
+      {heldCount > 0 && (
+        <div className={styles.heldBar}>
+          <Button
+            appearance="primary"
+            shape="circular"
+            icon={<ArrowUpRegular />}
+            className={styles.heldButton}
+            onClick={showHeld}
+          >
+            {t("history.showNew", { count: heldCount })}
+          </Button>
+        </div>
+      )}
       {error !== null && (
         <MessageBar intent="error">
           <MessageBarBody>{errorText(t, error)}</MessageBarBody>

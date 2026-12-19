@@ -44,7 +44,7 @@ const page = (url: string, hoursAgo: number, title = `Page ${url}`): Item => ({
 });
 
 async function entries(filters: Partial<Filters>, limit = 100) {
-  const history = createHistoryCollection();
+  const { collection: history } = createHistoryCollection();
   const rows = await queryOnce((q) =>
     entriesQuery(q, history, { ...NO_FILTERS, ...filters }, NOW, limit),
   );
@@ -113,7 +113,7 @@ describe("topHostsQuery", () => {
       page("https://c.test/3", 6),
       page("https://c.test/old", 24 * 3),
     ]);
-    const history = createHistoryCollection();
+    const { collection: history } = createHistoryCollection();
     const top = await queryOnce((q) =>
       topHostsQuery(q, history, { text: "", host: "b.test", range: "today" }, NOW, 2),
     );
@@ -125,12 +125,14 @@ describe("topHostsQuery", () => {
 });
 
 describe("createHistoryCollection", () => {
-  test("follows visits and removals while subscribed", async () => {
+  test("holds visits back until shown, and follows removals while subscribed", async () => {
     const { onVisited, onVisitRemoved } = installHistory([
       page("https://a.test/", 2),
       page("https://b.test/", 1),
     ]);
-    const history = createHistoryCollection();
+    const { collection: history, held } = createHistoryCollection();
+    let changes = 0;
+    held.subscribe(() => changes++);
     const live = createLiveQueryCollection({
       query: (q) => entriesQuery(q, history, NO_FILTERS, NOW, 10),
       startSync: true,
@@ -144,11 +146,20 @@ describe("createHistoryCollection", () => {
     // A stale visit doesn't move a page back.
     onVisited.fire({ id: "0", url: "https://a.test/", title: "A", lastVisitTime: NOW - 5 * HOUR });
     await Bun.sleep(0);
-    expect(urls()).toEqual(["https://a.test/", "https://c.test/", "https://b.test/"]);
+    expect(urls()).toEqual(["https://b.test/", "https://a.test/"]);
+    expect(held.count()).toBe(2);
+    expect(changes).toBe(2);
 
-    onVisitRemoved.fire({ allHistory: false, urls: ["https://c.test/", "https://unknown.test/"] });
+    held.show();
+    await Bun.sleep(0);
+    expect(urls()).toEqual(["https://a.test/", "https://c.test/", "https://b.test/"]);
+    expect(held.count()).toBe(0);
+
+    onVisited.fire({ id: "8", url: "https://d.test/", title: "D", lastVisitTime: NOW });
+    onVisitRemoved.fire({ allHistory: false, urls: ["https://c.test/", "https://d.test/"] });
     await Bun.sleep(0);
     expect(urls()).toEqual(["https://a.test/", "https://b.test/"]);
+    expect(held.count()).toBe(0);
 
     onVisitRemoved.fire({ allHistory: true, urls: [] });
     await Bun.sleep(0);
@@ -170,7 +181,9 @@ describe("createHistoryCollection", () => {
         onVisitRemoved: new FakeEvent(),
       },
     });
-    await expect(createHistoryCollection().preload()).rejects.toThrow("history unavailable");
+    await expect(createHistoryCollection().collection.preload()).rejects.toThrow(
+      "history unavailable",
+    );
   });
 });
 
