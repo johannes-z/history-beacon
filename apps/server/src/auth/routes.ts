@@ -6,6 +6,7 @@ import { OidcDeniedError, TX_MAX_AGE_S, type Oidc } from "./oidc.ts";
 import {
   createSession,
   deleteSession,
+  FRESH_LOGIN_MS,
   labelFromUserAgent,
   loadSession,
   OIDC_TX_COOKIE,
@@ -14,8 +15,8 @@ import {
 } from "./sessions.ts";
 import { userBySyncCode } from "./syncCode.ts";
 
-// Not 0: Authelia can never satisfy max_age=0 and rejects every password (authelia/authelia#13827).
-const REAUTH_MAX_AGE_S = 60;
+// The fresh-login window, so the IdP asks for a password only when needed; never 0, which Authelia can't satisfy (authelia/authelia#13827).
+const REAUTH_MAX_AGE_S = FRESH_LOGIN_MS / 1000;
 
 /** Only same-origin relative paths: prevents open redirects. */
 export function safeReturnTo(value: string | undefined): string {
